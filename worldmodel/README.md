@@ -68,3 +68,23 @@ look different.
 - **Fixed prior:** one blockage probability (the training-set average) for every route, updated with exact Bayes on which corridor cells were seen free.
 - **Oracle prior:** the simulator's true per-route blockage probability, with the same exact Bayes update. No prior can do better than this.
 - **World model:** route probability from the learned cell probabilities. `mass` divides the summed slice probabilities by the mean obstacle length. `indep` treats slices as independent. `max` takes the largest slice probability.
+
+## Reproducing the paper's results
+
+From the repository root (after `sh worldmodel/run_all.sh` has trained every checkpoint):
+
+```bash
+.venv/bin/python -m worldmodel.experiments --out results
+.venv/bin/python -m worldmodel.bridge --out results --n-maps 2000
+.venv/bin/python -m worldmodel.bridge_look --out results --n-maps 2000
+```
+
+| Script | Paper | Output |
+|---|---|---|
+| `experiments.py` | Tables I–II, Fig. 1: route prediction with bootstrap CIs, three seeds, logistic baseline, training-set size, distribution shift, miscalibration, latency | `results/experiments.json`, `results/figs/*.pdf` |
+| `bridge.py` | Table III, pruning: runs Aytan's unmodified `planner_aytan/iteration5.py` and `iteration6.py` on generated maps with fixed, world-model and oracle priors | `results/bridge.json` |
+| `bridge_look.py` | Table IV: same planner with looks executed as ray casts, and the world model also predicting what each look reveals | `results/bridge_look.json` |
+
+`planner_aytan/` is a copy of her code; `SOURCE.txt` records the commit. The
+bridge sets her module's map tables (viewpoints, routes, sensor accuracy,
+prior) for each generated map and calls her solver unchanged.

@@ -17,7 +17,7 @@
 \newcommand{\aytan}[1]{{\color{blue}[Aytan: #1]}}
 \newcommand{\eiman}[1]{{\color{teal}[Eiman: #1]}}
 \newcommand{\tbd}[1]{{\color{red}[#1]}}   % numbers still to fill in
-% \renewcommand{\herron}[1]{}\renewcommand{\aytan}[1]{}\renewcommand{\eiman}[1]{}
+% \renewcommand{\herron}[1]{}\renewcommand{\aytan}[1]{}\renewcommand{\eiman}[1]{}\renewcommand{\tbd}[1]{}
 % ---------------------------------------------------------------
 
 \pdfinfo{
@@ -40,29 +40,26 @@
 % ===============================================================
 \begin{abstract}
 Robots navigating partially observed environments must decide not only where
-to move, but where and when to look. Gathering information costs time, and
-sensing more does not mean acting better: in our preliminary experiments, a
-heuristic that actively scanned for obstacles followed the same paths as
-forward-only sensing but took longer to reach the goal. We argue that
-perception should be judged by its \emph{decision value}: whether an
-observation can change the robot's future navigation choices enough to
-justify its cost. We formulate active perception for navigation as a POMDP
-over robot pose, sensor orientation, and an occupancy belief over uncertain
-obstacles, where sensing accuracy depends on viewpoint. Rather than a fixed
-prior, the belief is initialized by a learned occupancy world model that
-predicts occluded structure from partial observations, so the planner senses
-only where the model's uncertainty matters for the decision. The formulation
-also captures \emph{indirect} information value: a robot may first move to a
-better vantage point so that a later observation becomes reliable enough to
-settle its route choice. To keep sequential planning tractable, we bound the
-value of future decisions and prune sensing actions and belief branches that
-cannot change any relevant decision. In 2D simulated multi-route environments
-with occluded shortcuts, the sequential planner moves to a vantage point that
-raises sensing accuracy from 61.9\% to 82.2\% before committing to a route.
-On held-out maps, the world model's route-blockage predictions close about
-70\% of the gap between a fixed prior and an oracle prior (Brier score
-0.241 vs.\ 0.200, oracle 0.183). \tbd{Pruning reduces planning computation by
-Z\% while matching the unpruned planner's navigation performance.}
+to move, but where and when to look. Sensing more does not mean acting better:
+in our preliminary experiments, a heuristic that actively scanned for
+obstacles followed the same paths as forward-only sensing but took longer to
+reach the goal. We argue that a look is worth taking only if its predicted
+outcome can change the robot's next decision, and that predicting those
+outcomes is the job of a world model. We learn an occupancy world model that
+predicts which occluded cells hold obstacles from the robot's partial map, and
+use it in two places inside an exact finite-horizon POMDP planner: to
+initialize the belief over which routes are blocked, and to predict what a
+candidate look from a given viewpoint will reveal. On held-out procedurally
+generated maps, the world model closes $63 \pm 4\%$ (three seeds) of the gap
+between a fixed prior and an oracle in predicting route blockage, matches a
+prior hand-engineered from the generator's own features, and stays better
+than the fixed prior under three distribution shifts. Planning over 2{,}000
+maps, the full world model lowers expected cost by 0.85 (95\% CI 0.54--1.16)
+relative to the same planner with a fixed prior and a hand-coded sensor
+model, 85\% of the improvement an oracle model achieves. With the hand-coded
+sensor model, looking barely pays; with world-model-predicted look outcomes,
+the planner moves to better viewpoints before committing, and looking reduces
+cost significantly.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
@@ -86,43 +83,51 @@ same paths as a forward-only baseline, and was slower because of the time
 spent looking. Sensing more was not sensing better.
 
 This paper asks a narrower question: \emph{when is acquiring a particular
-observation worth it for the controller?} We answer it with three components.
+observation worth it for the controller?} A decision-theoretic planner can
+answer it, but only as well as it can predict two things: what lies behind
+the occlusion before it looks, and what a look from a particular viewpoint
+would actually reveal. Hand-set priors and hand-coded sensor models answer
+both poorly. We learn them.
 
 First, we cast navigation with active sensing as a POMDP whose state includes
 the robot pose, sensor orientation, the hidden obstacle map, and pending
-delayed observations, and we evaluate sensing actions by their value of
-information~\cite{howard1966information} with respect to future navigation
-decisions rather than by entropy reduction.
+delayed observations, and solve it with exact finite-horizon belief-tree
+search that evaluates moves, looks, and route commitments by their value of
+information~\cite{howard1966information} for the navigation decision.
 
-Second, we learn an \emph{occupancy world model} that predicts the probability
-that occluded cells are occupied, given what the robot has observed so far.
-Its calibrated predictions replace the hand-set blockage prior in the belief.
-A good world model should make many looks unnecessary: when the model is
-already confident about a route, an observation cannot change the decision.
+Second, we learn an \emph{occupancy world model} that predicts the
+probability that each occluded cell holds an obstacle, given the robot's
+partial map. Its predictions supply the planner's prior over blocked routes,
+and also its \emph{look model}: the probability that a look from viewpoint $x$
+reveals the obstacle on route $k$ is the share of the model's predicted
+obstruction that $x$ can see.
 
-Third, we exploit this structure computationally. Because only uncertainty
-near a decision boundary can change the chosen route, we bound the future
-decision value of each sensing action and prune those that cannot alter any
-relevant decision, avoiding exhaustive search over observation sequences.
+Third, we evaluate the combination at scale. We run the same unmodified
+planner on 2{,}000 procedurally generated maps with fixed, learned, and
+oracle models, and separately test the world model's predictions across
+seeds, training-set sizes, and distribution shifts.
 
 \noindent\textbf{Contributions.}
 \begin{itemize}
   \item A POMDP formulation of decision-aware active perception for navigation
-        with viewpoint-dependent sensing accuracy, which captures indirect
-        information value (moving to see better before deciding).
-  \item A learned, calibrated occupancy world model that supplies the belief
-        prior, and an analysis of how its uncertainty, combined with decision
-        value, determines when sensing is necessary.
-  \item A decision-value bound that prunes sensing actions and belief branches
-        that cannot change the robot's route choice.
-  \item An evaluation in 2D simulated multi-route environments against
-        always-sense, greedy value-of-information, and full sequential POMDP
-        baselines, including prior ablations and stress tests with
-        miscalibrated world models.
+        with viewpoint-dependent sensing, which captures indirect information
+        value (moving to see better before deciding).
+  \item A learned, calibrated occupancy world model that supplies both the
+        belief prior and the predicted outcome of each candidate look.
+  \item Evidence that the world model's look predictions change planning
+        behaviour: with them, the planner moves to better viewpoints and
+        looking reduces cost significantly, whereas with a hand-coded sensor
+        model it does not.
+  \item A rigorous evaluation of the world model: three seeds, paired
+        cluster-bootstrap confidence intervals, a hand-engineered baseline,
+        training-set size, three distribution shifts, and calibration stress
+        tests.
 \end{itemize}
 
-\aytan{Check the contributions list matches what your results end up showing,
-especially the pruning claim.}
+\aytan{Check the contributions list. The pruning claim was removed because
+your certified bound preserves every decision but prunes few nodes on the
+generated maps (Sec.~\ref{sec:exp-prune}); add it back if you have a setting
+where it helps.}
 
 % ===============================================================
 \section{Related Work}
@@ -146,8 +151,8 @@ information~\cite{howard1966information}.}
 \eiman{Learned world models for planning~\cite{ha2018world,hafner2020dream};
 occupancy grids~\cite{elfes1989using}; learned map and occupancy prediction
 for navigation and exploration~\cite{katyal2019uncertainty,shrestha2019learned}.
-Position our model as a learned, calibrated prior for a decision-theoretic
-planner rather than a generative video/latent model.}
+Position our model as a learned, calibrated prior and observation model for a
+decision-theoretic planner rather than a generative video/latent model.}
 
 % ===============================================================
 \section{Problem Formulation}
@@ -170,20 +175,24 @@ The simulator holds the ground truth $M$ for evaluation, but the planner never
 receives hidden obstacle states.
 
 The planner maintains a belief $b_t$ over the blockage status of $K$ candidate
-routes, $\beta_k \in \{0, 1\}$ for $k = 1, \dots, K$.
-\aytan{Actions (motion + look left/right/forward/no-look), transition model,
-viewpoint-dependent observation model (accuracy 61.9\% at A, 82.2\% at B),
-reward (time, collision, goal bonus, sensing cost), belief update.}
+routes, $\beta_k \in \{0, 1\}$ for $k = 1, \dots, K$. At each step it may move
+to a neighbouring viewpoint, look at a route, or commit to a route; committing
+to a blocked route incurs a collision cost.
+\aytan{Transition model, observation model, reward (path length, sensing
+cost, collision cost 40), belief update.}
 
 % ===============================================================
 \section{Learned Occupancy World Model}
 \label{sec:worldmodel}
 
-The POMDP in Sec.~\ref{sec:problem} needs a prior over what lies behind
-occlusions. A fixed prior (e.g., every route blocked with probability $0.5$)
-ignores structure that is visible in the partial map: corridor width, wall
-continuations, and the layout of already-observed obstacles. We learn this
-structure with an occupancy world model.
+The POMDP in Sec.~\ref{sec:problem} needs two predictions about what lies
+behind occlusions: a prior over which routes are blocked, and a model of what
+each candidate look would reveal. A fixed prior (e.g., every route blocked
+with probability $0.5$) and a distance-based sensor model ignore structure
+that is visible in the partial map: corridor width, wall continuations, the
+layout of already-observed obstacles, and how much of each corridor a
+viewpoint can actually see. We learn this structure with an occupancy world
+model.
 
 \subsection{Model}
 Walls are known to the robot; obstacles are not. Let $\mathbf{m}_t$ be the
@@ -195,7 +204,8 @@ unobserved) cells. The world model $f_\theta$ outputs, for each cell $i$,
 \end{equation}
 the probability that the cell holds an obstacle given all observations so far.
 We use a three-level U-Net~\cite{ronneberger2015unet} with 16 base channels
-(about $4.8 \times 10^5$ parameters), small enough for inference inside the
+($4.8 \times 10^5$ parameters). Inference takes 2.1\,ms per $48 \times 48$
+map on a laptop CPU (median; 2.9\,ms at $64 \times 64$), small enough for the
 planning loop. Observed cells are copied through unchanged.
 
 \subsection{Training}
@@ -215,8 +225,9 @@ loss is binary cross-entropy over cells that are unknown to the robot,
 \end{equation}
 where $U_t$ is the set of unknown cells. We train on 8{,}000 maps with AdamW
 and a cosine learning-rate schedule for 15 epochs, keeping the checkpoint with
-the lowest validation loss. Validation (1{,}000) and test (1{,}000) maps come
-from disjoint generator seeds, so all evaluation layouts are unseen.
+the lowest validation loss (about 6 minutes on a laptop GPU). Validation and
+test maps come from disjoint generator seeds, so all evaluation layouts are
+unseen.
 
 \subsection{Calibration}
 The planner consumes $\hat{p}_i$ as probabilities, so calibration matters more
@@ -240,26 +251,44 @@ $\bar{L}$ is the mean obstacle length:
   P(\beta_k = 1) = \min\Big(1, \tfrac{1}{\bar{L}} \textstyle\sum_j \hat{p}_{k,j}\Big).
   \label{eq:route-prior}
 \end{equation}
-For a calibrated model this is exact in expectation. We compare it with the
-independent-slice estimate $1 - \prod_j (1 - \hat{p}_{k,j})$ in
-Sec.~\ref{sec:exp-wm}. The route prior replaces the fixed blockage probability
-in $b_0$, after which the belief is updated by the observation model of
-Sec.~\ref{sec:problem} as delayed measurements arrive.
+For a calibrated model this is exact in expectation. (Treating slices as
+independent, $1 - \prod_j (1 - \hat{p}_{k,j})$, is worse than the fixed prior
+on held-out maps: Brier score 0.262 vs.\ 0.241.) The route prior replaces the
+fixed blockage probability in $b_0$.
 
-\subsection{Why a World Model Reduces Sensing}
-The value of observing route $k$ is large only when the belief
-$P(\beta_k = 1)$ lies near the decision boundary, i.e., when plausible
-outcomes of the observation would lead the planner to choose different
-routes. A world model that confidently predicts a route open or blocked moves
-its belief away from that boundary, so the decision-value bound of
-Sec.~\ref{sec:method} prunes the corresponding look. The world model and the
-pruning rule are therefore complementary: the model reduces uncertainty
-cheaply from structure, and the pruning rule spends sensing only on the
-uncertainty that remains decision-relevant.
+\subsection{Predicting What a Look Will Reveal}
+\label{sec:look-model}
+A look at route $k$ from viewpoint $x$ sees the slices $V(x,k)$ that lie
+within sensing range and line of sight. It reveals the obstacle exactly when
+the obstacle lies in $V(x,k)$. The world model tells the planner where along
+the route the obstruction is likely to be, so we predict the coverage of a
+look as the share of predicted obstruction mass that $x$ can see,
+\begin{equation}
+  f(x,k) = \frac{\sum_{j \in V(x,k) \cap U_k} \hat{p}_{k,j}}
+                {\sum_{j \in U_k} \hat{p}_{k,j}},
+  \label{eq:coverage}
+\end{equation}
+where $U_k$ are the not-yet-seen slices of route $k$. A look then reports
+``blocked'' with probability $b_k f(x,k)$; otherwise the belief becomes
+$b_k (1 - f) / (1 - b_k f)$. This replaces a hand-coded symmetric-noise
+sensor model whose accuracy depends only on distance. On 5{,}502 looks at
+blocked routes in held-out maps, the predicted reveal probability averages
+0.312; the observed rate is 0.326, and the exact value under the generator's
+obstacle model is 0.345 (mean absolute error 0.034 against it).
 
-\herron{Optional if time allows: learn the viewpoint-dependent sensor accuracy
-$P(o \mid \beta_k, \text{viewpoint})$ from simulated observations with a small
-regressor, instead of hand-setting it.}
+\subsection{Why a World Model Changes Sensing}
+The value of looking at route $k$ is large only when (i) the belief
+$P(\beta_k = 1)$ lies near the decision boundary, so that plausible outcomes
+would change the chosen route, and (ii) the look is likely to be decisive.
+A fixed prior places every route at the same probability, which in practice
+makes a guaranteed but long detour the best action and looking pointless. The
+world model moves confident routes away from the boundary and places
+uncertain ones near it (i), and Eq.~\eqref{eq:coverage} tells the planner
+which viewpoints make a look decisive (ii). Section~\ref{sec:exp-look} shows
+both effects in the planner's behaviour.
+
+\herron{Optional: learn $f(x,k)$ directly with an action-conditioned head
+instead of Eq.~\eqref{eq:coverage}.}
 
 % ===============================================================
 \section{Decision-Aware Sensing and Pruning}
@@ -267,129 +296,267 @@ regressor, instead of hand-setting it.}
 
 \aytan{Method section goes here: (1) greedy value-of-information planner;
 (2) sequential POMDP planner that can move to a better viewpoint before sensing
-(iteration 5); (3) decision-value bounds and the pruning rule. Include the
-algorithm box and the bound derivation. Refer to Eq.~\eqref{eq:route-prior}
-for where the world-model prior enters.}
+(iteration 5); (3) the certified relaxation bound and pruning rule
+(iteration 6). Include the algorithm box and the bound derivation.}
+
+Our planner is an exact finite-horizon belief-tree search. At each belief it
+compares committing to the best route against every feasible look (both
+hypothetical outcomes, weighted by their predicted probabilities) and every
+viewpoint move, up to horizon $H$, and replans after every executed action.
+The greedy value-of-information baseline is the same search with $H = 1$.
+The world model enters through the prior $b_0$
+(Eq.~\eqref{eq:route-prior}) and the look model (Eq.~\eqref{eq:coverage}); the
+search itself is unchanged.
 
 % ===============================================================
 \section{Experiments}
 \label{sec:experiments}
 
 \subsection{Setup}
-\aytan{Simulator description: map families (number of routes: 2, 3, 5, 8, 15),
-sensing delay, sensor accuracy model, robot motion model, held-out maps,
-number of seeds. Include a figure of a representative map.}
+\label{sec:exp-setup}
 
-\noindent\textbf{Baselines.}
-\aytan{Always Look; forward-only sensing; periodic scanning; Greedy VOI;
-full POMDP without pruning; ours (POMDP + pruning).}
+\noindent\textbf{Maps and planner interface.} We evaluate on procedurally
+generated maps from the distribution in Sec.~\ref{sec:worldmodel}, scaled so
+that start to goal spans 6\,m. For each map we build the planner's
+viewpoint graph: a start viewpoint, the mouth of each corridor, and, where
+the robot has already seen at least two cells into a corridor to be free, a
+vantage point at the deepest such cell (safe for the same reason: the cells
+leading to it are known free). As in our original single-map scenario, a
+guaranteed-free detour exists, $14/6$ times the length of the shortest
+corridor route. Committing to a blocked route costs 40; each look costs 1;
+moves and routes cost their length in metres. The planner never sees ground
+truth.
 
-\noindent\textbf{Metrics.} Success rate, collisions, completion time, number
-of looks, and planning time per step. For the world model we additionally
-report Brier score, negative log-likelihood, and ECE on held-out maps.
+\noindent\textbf{Sensor models.} The \emph{hand-coded} model is the one from
+our single-map study: a symmetric-noise reading with accuracy
+$q = 0.5 + 0.45 e^{-d/3}$ within 6\,m and line of sight, aimed at the
+midpoint of the route's unseen stretch. In
+Sec.~\ref{sec:exp-prior} looks are executed with this noise model. In
+Sec.~\ref{sec:exp-look} looks are executed as real ray casts, which reveal
+the obstacle exactly when it is within the robot's sensing range and line of
+sight.
 
-\subsection{Decision-Aware Planning Results}
-\aytan{Main results table and the iteration-5 trajectory figure (Always Look
-senses at A with 61.9\% accuracy; Greedy VOI detours; POMDP moves to B and
-senses with 82.2\% accuracy). Pruning: planning-time vs.\ number of routes
-plot.}
+\noindent\textbf{Policies.} Never look; always look (best available look,
+once); information gain (entropy reduction, once); greedy value of
+information ($H = 1$); and the sequential POMDP planner ($H = 3$ unless
+stated).
 
-\subsection{Effect of the World-Model Prior}
+\noindent\textbf{Statistics.} All world-model evaluations use the same 999
+held-out maps (3{,}294 routes whose obstacle, if any, is not yet visible);
+planning uses 2{,}000 held-out maps. Confidence intervals are 95\%
+cluster-bootstrap intervals (2{,}000 resamples) that resample whole maps.
+Comparisons are paired: every model is run on the same maps with the same
+sensor noise.
+
+\aytan{Please check that the viewpoint graph, detour, and costs above match
+your intent for the planner, and add the single-map case study
+(Sec.~\ref{sec:exp-single}).}
+
+\subsection{World-Model Prediction Quality}
 \label{sec:exp-wm}
-We run the same planner with three priors on held-out maps:
-(i) a fixed uniform prior, (ii) the learned world model, and (iii) an
-oracle prior computed from the true map distribution, which upper-bounds what
-any prior can provide.
 
 \begin{table}[t]
 \centering
-\caption{Effect of the belief prior on navigation. Mean $\pm$ std over
-\tbd{N} held-out maps and \tbd{S} seeds.}
-\label{tab:prior}
+\caption{Route-blockage prediction on 999 held-out maps (3{,}294
+undecided routes). Brackets: 95\% cluster-bootstrap CI. ``Gap'' is the share
+of the fixed-to-oracle Brier gap closed. The fixed, logistic and oracle priors
+use an exact Bayes update on which corridor cells were seen free.}
+\label{tab:wm-route}
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{lcccc}
 \toprule
-Prior & Success $\uparrow$ & Time $\downarrow$ & Looks $\downarrow$ & Plan (ms) $\downarrow$ \\
+Route prior & Brier $\downarrow$ & NLL $\downarrow$ & ECE $\downarrow$ & Gap \\
 \midrule
-Fixed (uniform)   & \tbd{--} & \tbd{--} & \tbd{--} & \tbd{--} \\
-Learned (ours)    & \tbd{--} & \tbd{--} & \tbd{--} & \tbd{--} \\
-Oracle            & \tbd{--} & \tbd{--} & \tbd{--} & \tbd{--} \\
+Fixed ($p = 0.453$)            & 0.241 {\scriptsize [.238, .243]} & 0.674 & 0.018 & 0\% \\
+Logistic, hand features        & 0.209 {\scriptsize [.202, .215]} & 0.605 & 0.030 & 59\% \\
+World model (seed 0)           & 0.206 {\scriptsize [.200, .212]} & 0.599 & 0.024 & 64\% \\
+World model (3 seeds)          & $0.207 \pm .002$ & $0.606 \pm .012$ & $0.026 \pm .006$ & $63 \pm 4\%$ \\
+\midrule
+Oracle (upper bound)           & 0.187 {\scriptsize [.180, .194]} & 0.555 & 0.012 & 100\% \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\columnwidth]{route_reliability.pdf}%
+\hfill
+\includegraphics[width=0.49\columnwidth]{data_size.pdf}
+\caption{Left: route-level reliability on undecided routes; the world model
+is calibrated and spreads its predictions far beyond the fixed prior's narrow
+range. Right: route Brier score vs.\ number of training maps (95\% CI).}
+\label{fig:wm}
+\end{figure}
+
+Table~\ref{tab:wm-route} evaluates the quantity the planner consumes: the
+probability that each route is blocked. Three independently trained models
+(different data and initialization) close $63 \pm 4\%$ of the Brier gap
+between the fixed prior and the oracle, which knows each route's true
+blockage probability, and every one improves on the fixed prior (paired
+difference for seed 0: $-0.035$, CI $[-0.040, -0.029]$). The world model
+matches a logistic prior fitted on the generator's own blockage features
+(corridor width and visible debris), without being told which features
+matter. Figure~\ref{fig:wm} shows that its predictions are calibrated and
+that it needs data: with 1{,}000 training maps it is no better than the fixed
+prior (0.241), and it improves steadily to 0.206 at 8{,}000.
 
 \begin{table}[t]
 \centering
-\caption{Route-blockage prediction on 1{,}000 held-out maps (3{,}339 routes
-whose obstacle, if any, is not yet visible). The fixed and oracle priors are
-combined with an exact Bayes update on which corridor cells were seen free.}
-\label{tab:wm-route}
-\begin{tabular}{lccc}
+\caption{Route Brier score under distribution shift (500 maps each). The
+world model and baselines are trained or fitted on the original
+distribution. Last column: world model minus fixed prior, 95\% CI.}
+\label{tab:shift}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
 \toprule
-Route prior & Brier $\downarrow$ & NLL $\downarrow$ & ECE $\downarrow$ \\
+Shift & Fixed & Logistic & WM & Oracle & WM $-$ Fixed \\
 \midrule
-Fixed ($p = 0.455$) + Bayes        & 0.241 & 0.674 & 0.031 \\
-World model, indep.\ slices        & 0.262 & 0.733 & 0.242 \\
-World model, Eq.~\eqref{eq:route-prior} (ours) & \textbf{0.200} & \textbf{0.583} & \textbf{0.027} \\
-\midrule
-Oracle + Bayes (upper bound)       & 0.183 & 0.545 & 0.018 \\
+Larger maps ($64^2$)   & 0.247 & 0.204 & 0.209 & 0.185 & $-0.037$ {\scriptsize [$-.049, -.026$]} \\
+Blockage statistics    & 0.227 & 0.184 & 0.182 & 0.133 & $-0.045$ {\scriptsize [$-.052, -.038$]} \\
+Short sensing range    & 0.247 & 0.210 & 0.207 & 0.186 & $-0.040$ {\scriptsize [$-.048, -.032$]} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\noindent\textbf{Prediction quality.} Table~\ref{tab:wm-route} evaluates the
-quantity the planner consumes: the probability that each route is blocked.
-The world model closes 72\% of the Brier-score gap and 71\% of the NLL gap
-between the fixed prior and the oracle, which knows the true per-route
-blockage probability. The independent-slice estimate is worse than the fixed
-prior and badly miscalibrated (ECE 0.242), because one obstacle spans several
-slices; Eq.~\eqref{eq:route-prior} corrects this. At the cell level, the
-world model lowers Brier score from 0.0175 to 0.0164 and NLL from 0.090 to
-0.076 relative to a constant base rate. These differences look small because
-98\% of unknown cells are free; route-level metrics are the meaningful
-comparison.
+\noindent\textbf{Distribution shift.} Table~\ref{tab:shift} tests maps
+larger than any seen in training, different blockage statistics (debris more
+predictive, lower base rate), and a sensing range of 4--10 cells instead of
+8--20. The world model remains significantly better than the fixed prior in
+all three, closing 61\%, 48\% and 66\% of the gap to the oracle.
 
-\noindent\textbf{Miscalibrated world models.} To test robustness to an
-incorrect prior, we scale the model's temperature by
-$\tau \in \{0.25, 0.5, 1, 2, 4\}$ ($\tau < 1$: overconfident; $\tau > 1$:
-underconfident) and recompute route priors. Any miscalibration is harmful:
-route Brier score rises from 0.200 at $\tau = 1$ to 0.400 at $\tau = 0.5$ and
-0.548 at $\tau = 2$, worse than the fixed prior in both cases. Because the
-route prior aggregates probabilities over roughly 30 slices, small per-cell
-errors compound: flattening raises many near-zero cell probabilities and
-pushes routes toward ``blocked,'' while sharpening drives them toward zero and
-hides real obstacles. This supports calibrating the world model before
-handing it to a decision-theoretic planner.
+\noindent\textbf{Miscalibration.} Scaling the model's temperature by
+$\tau = 0.75$ or $1.5$ raises route Brier score from 0.206 to 0.281 and 0.426,
+worse than the fixed prior; $\tau = 0.5$ and $2$ give 0.395 and 0.556. Because
+the route prior aggregates probabilities over roughly 30 slices, small
+per-cell errors compound: flattening raises many near-zero probabilities and
+pushes routes toward ``blocked,'' while sharpening hides real obstacles.
 
-\tbd{Navigation impact (Table~\ref{tab:prior}) requires running Aytan's planner
-with each prior.}
+\subsection{Planning with the World-Model Prior}
+\label{sec:exp-prior}
+
+\begin{table}[t]
+\centering
+\caption{Expected cost of each policy with each prior (2{,}000 maps
+$\times$ 10 sensor-noise draws, hand-coded sensor model, $H = 3$). The cost
+with full knowledge of the map is 6.70.}
+\label{tab:prior}
+\begin{tabular}{lccc}
+\toprule
+Policy & Fixed prior & World model & Oracle prior \\
+\midrule
+Never look           & 12.72 & 12.32 & 12.02 \\
+Always look          & 12.87 & 12.42 & 12.10 \\
+Information gain     & 12.86 & 12.41 & 12.09 \\
+Greedy VOI ($H{=}1$) & 12.72 & 12.31 & 11.97 \\
+POMDP ($H{=}3$)      & 12.70 & \textbf{12.24} & 11.97 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:prior} runs every policy with each prior. The world-model prior
+lowers the POMDP planner's cost by 0.46 (CI $[0.16, 0.75]$), 63\% of the
+oracle's improvement (0.73), and improves every policy. The planner's
+behaviour changes qualitatively. With the fixed prior every route looks
+equally risky, the guaranteed detour dominates, and the planner almost never
+looks (0.009 looks per episode). With the world model it takes corridors it
+is confident about and gathers information when it is not (0.23 looks and
+0.29 moves per episode). This
+also raises the collision rate from 0.1\% to 5.3\% (oracle: 6.3\%): lower
+expected cost comes from accepting calculated risks, which a fixed prior
+cannot justify.
+
+\subsection{Predicting Look Outcomes}
+\label{sec:exp-look}
+
+\begin{table}[t]
+\centering
+\caption{POMDP planner ($H = 3$) on 2{,}000 maps with looks executed as real
+ray casts. $\Delta$: paired cost difference to (A), 95\% CI.}
+\label{tab:look}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llcccc}
+\toprule
+& Prior + look model & Cost & $\Delta$ vs.\ (A) & Coll. & Looks \\
+\midrule
+(A) & Fixed + hand-coded   & 12.68 & --- & 0.1\% & 0.01 \\
+(B) & WM + hand-coded      & 12.15 & $-0.52$ {\scriptsize [$-.86, -.17$]} & 6.0\% & 0.22 \\
+(C) & WM + WM (ours)       & \textbf{11.83} & $\mathbf{-0.85}$ {\scriptsize [$-1.16, -.54$]} & 4.2\% & 0.58 \\
+(D) & Oracle + oracle      & 11.68 & $-0.99$ {\scriptsize [$-1.34, -.63$]} & 5.5\% & 0.75 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:look} isolates the look model. With the world model supplying
+both the prior and the look predictions (C), the planner's cost falls by 0.85
+relative to the fixed prior with the hand-coded sensor model (A): 85\% of the
+oracle's improvement. Replacing only the look model, (B) to (C), lowers cost
+by a further 0.32 (CI $[0.10, 0.57]$) and cuts collisions from 6.0\% to
+4.2\%.
+
+The look model is what makes looking pay. Within each condition we compare
+the POMDP planner with never looking. With the hand-coded sensor model the
+difference is not significant ($-0.17$, CI $[-0.39, 0.05]$); with
+world-model look predictions it is ($-0.49$, CI $[-0.77, -0.24]$). The
+planner looks 2.6 times as often (0.58 vs.\ 0.22 looks per episode) and
+repositions more before looking (0.76 vs.\ 0.29 moves per episode), the same move-then-look behaviour as in our single-map
+study (Sec.~\ref{sec:exp-single}), now discovered from predicted look
+outcomes rather than hand-tuned accuracies. Lookahead matters: at $H = 2$
+the planner cannot reach a vantage point and then look, and the (B)-to-(C)
+difference is not significant ($-0.09$, CI $[-0.26, 0.10]$).
+
+\subsection{Pruning on Generated Maps}
+\label{sec:exp-prune}
+We ran the certified relaxation bound (each branch is bounded by the cost
+if all obstacles were revealed for free) on 200 maps with the world-model
+prior. It returned the same value as exact search on every map at
+$H = 2, 3, 4$, but pruned only 0.7\%, 1.3\% and 3.0\% of belief nodes, and
+its bound computation made planning 4--6 times slower (median 0.6\,ms exact
+vs.\ 2.4\,ms pruned at $H = 4$). At these horizons and branching factors,
+exact search is already fast.
+
+\aytan{Please review this result and decide how to present the pruning
+contribution. It may pay off at longer horizons or with more viewpoints and
+routes.}
+
+\subsection{Single-Map Case Study}
+\label{sec:exp-single}
+\aytan{Iteration-5 trajectory figure and table (Always Look senses at A with
+61.9\% accuracy; Greedy VOI detours; POMDP moves to B and senses with 82.2\%
+accuracy).}
 
 % ===============================================================
 \section{Discussion and Limitations}
 \label{sec:discussion}
 
+The world model lowers expected cost partly by accepting more collision risk
+than the fixed prior, which always takes the detour; applications with
+asymmetric safety requirements should raise the collision cost accordingly.
 The route prior in Eq.~\eqref{eq:route-prior} assumes a known mean obstacle
-length and treats routes independently, so it ignores blockages that are
-correlated across routes. The world model is trained and tested on the same procedural map
-distribution; performance under distribution shift (e.g., real floor plans)
-is untested. Our evaluation is in a 2D simulator with ray-cast sensing.
+length, and both it and the look model in Eq.~\eqref{eq:coverage} treat
+routes independently, so they ignore blockages correlated across routes. The
+planner's belief stores one probability per route, so repeating a look from
+the same viewpoint is modelled as new information although a ray cast would
+return the same result. The world model is trained and tested on procedural
+maps with straight corridors; it degrades gracefully under the shifts we
+tested but has not been evaluated on real floor plans. All experiments are in
+2D simulation with known robot pose.
 
-\aytan{Planner limitations: known robot pose (no localization uncertainty),
-discrete motion model, tightness of the decision-value bound, scaling with
-number of routes.}
+\aytan{Planner limitations: discrete viewpoint graph, finite horizon,
+scaling with number of routes.}
 
 % ===============================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-We studied when a robot should spend time and computation on perception
-during navigation. By judging observations by their decision value, initializing
-beliefs with a learned occupancy world model, and pruning sensing actions that
-cannot change the robot's route, the planner senses only where uncertainty
-matters. On held-out maps, the learned world model closes about 70\% of the
-gap between a fixed and an oracle prior in predicting which routes are
-blocked, and its benefit depends on calibration. \tbd{Add the main planning
-result.}
-Future work includes correlated blockage models, localization uncertainty,
+We studied when a robot should spend time on perception during navigation.
+A decision-theoretic planner can answer the question only as well as it
+predicts what lies behind occlusions and what each look would reveal. A
+learned occupancy world model supplies both predictions: on held-out maps it
+closes about two thirds of the gap between a fixed and an oracle prior, and
+inside an exact POMDP planner it lowers expected cost by 85\% of the oracle's
+improvement, with looking paying off only when the world model predicts look
+outcomes. Future work includes correlated blockage models, learned
+action-conditioned look predictors, localization uncertainty,
 continuous-control MPC, and validation in Gazebo/ROS~2 and on hardware.
 
 % Acknowledgments are omitted for anonymous review.
