@@ -1,0 +1,400 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{times}
+
+% numbers option provides compact numerical references in the text.
+\usepackage[numbers]{natbib}
+\usepackage{multicol}
+\usepackage[bookmarks=true]{hyperref}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+
+% ---------------------------------------------------------------
+% Author-ownership notes. DELETE these macros' uses before submitting.
+% To hide all notes at once, swap the definitions for the empty ones below.
+\newcommand{\herron}[1]{{\color{magenta}[Herron: #1]}}
+\newcommand{\aytan}[1]{{\color{blue}[Aytan: #1]}}
+\newcommand{\eiman}[1]{{\color{teal}[Eiman: #1]}}
+\newcommand{\tbd}[1]{{\color{red}[#1]}}   % numbers still to fill in
+% \renewcommand{\herron}[1]{}\renewcommand{\aytan}[1]{}\renewcommand{\eiman}[1]{}
+% ---------------------------------------------------------------
+
+\pdfinfo{
+   /Author ()
+   /Title  (Learning Where and When to Look: World Model for Active Robot Perception)
+   /CreationDate (D:20261204120000)
+   /Subject (Active perception)
+   /Keywords (Active perception;POMDP;World models;Occupancy prediction;Value of information)
+}
+
+\begin{document}
+
+\title{Learning Where and When to Look:\\World Model for Active Robot Perception}
+
+% You will get a Paper-ID when submitting a pdf file to the conference system
+\author{Author Names Omitted for Anonymous Review. Paper-ID 903}
+
+\maketitle
+
+% ===============================================================
+\begin{abstract}
+Robots navigating partially observed environments must decide not only where
+to move, but where and when to look. Gathering information costs time, and
+sensing more does not mean acting better: in our preliminary experiments, a
+heuristic that actively scanned for obstacles followed the same paths as
+forward-only sensing but took longer to reach the goal. We argue that
+perception should be judged by its \emph{decision value}: whether an
+observation can change the robot's future navigation choices enough to
+justify its cost. We formulate active perception for navigation as a POMDP
+over robot pose, sensor orientation, and an occupancy belief over uncertain
+obstacles, where sensing accuracy depends on viewpoint. Rather than a fixed
+prior, the belief is initialized by a learned occupancy world model that
+predicts occluded structure from partial observations, so the planner senses
+only where the model's uncertainty matters for the decision. The formulation
+also captures \emph{indirect} information value: a robot may first move to a
+better vantage point so that a later observation becomes reliable enough to
+settle its route choice. To keep sequential planning tractable, we bound the
+value of future decisions and prune sensing actions and belief branches that
+cannot change any relevant decision. In 2D simulated multi-route environments
+with occluded shortcuts, the sequential planner moves to a vantage point that
+raises sensing accuracy from 61.9\% to 82.2\% before committing to a route.
+On held-out maps, the world model's route-blockage predictions close about
+70\% of the gap between a fixed prior and an oracle prior (Brier score
+0.241 vs.\ 0.200, oracle 0.183). \tbd{Pruning reduces planning computation by
+Z\% while matching the unpruned planner's navigation performance.}
+\end{abstract}
+
+\IEEEpeerreviewmaketitle
+
+% ===============================================================
+\section{Introduction}
+\label{sec:intro}
+
+A mobile robot approaching an occluded intersection faces a choice that
+pure motion planning does not capture: it can commit to a route now, pause to
+look toward a possible shortcut, or reposition so that a later look is more
+informative. Each look costs time and computation, and in many situations the
+answer it returns would not change what the robot does next. Classical active
+perception~\cite{bajcsy1988active} and information-gain exploration treat
+uncertainty reduction as a goal in itself. For a robot with a task, however,
+uncertainty matters only insofar as it can cause a wrong action.
+
+We observed this directly in a preliminary study. A heuristic that rotated
+the sensor toward uncertain cells near the planned route followed exactly the
+same paths as a forward-only baseline, and was slower because of the time
+spent looking. Sensing more was not sensing better.
+
+This paper asks a narrower question: \emph{when is acquiring a particular
+observation worth it for the controller?} We answer it with three components.
+
+First, we cast navigation with active sensing as a POMDP whose state includes
+the robot pose, sensor orientation, the hidden obstacle map, and pending
+delayed observations, and we evaluate sensing actions by their value of
+information~\cite{howard1966information} with respect to future navigation
+decisions rather than by entropy reduction.
+
+Second, we learn an \emph{occupancy world model} that predicts the probability
+that occluded cells are occupied, given what the robot has observed so far.
+Its calibrated predictions replace the hand-set blockage prior in the belief.
+A good world model should make many looks unnecessary: when the model is
+already confident about a route, an observation cannot change the decision.
+
+Third, we exploit this structure computationally. Because only uncertainty
+near a decision boundary can change the chosen route, we bound the future
+decision value of each sensing action and prune those that cannot alter any
+relevant decision, avoiding exhaustive search over observation sequences.
+
+\noindent\textbf{Contributions.}
+\begin{itemize}
+  \item A POMDP formulation of decision-aware active perception for navigation
+        with viewpoint-dependent sensing accuracy, which captures indirect
+        information value (moving to see better before deciding).
+  \item A learned, calibrated occupancy world model that supplies the belief
+        prior, and an analysis of how its uncertainty, combined with decision
+        value, determines when sensing is necessary.
+  \item A decision-value bound that prunes sensing actions and belief branches
+        that cannot change the robot's route choice.
+  \item An evaluation in 2D simulated multi-route environments against
+        always-sense, greedy value-of-information, and full sequential POMDP
+        baselines, including prior ablations and stress tests with
+        miscalibrated world models.
+\end{itemize}
+
+\aytan{Check the contributions list matches what your results end up showing,
+especially the pruning claim.}
+
+% ===============================================================
+\section{Related Work}
+\label{sec:related}
+
+\eiman{Literature review goes here. Suggested structure below; aim for about
+0.75 to 1 column. Please verify every entry in references.bib (author list,
+venue, year) and add hyperlinks per the RSS instructions.}
+
+\subsection{Active Perception and Information Gathering}
+\eiman{Bajcsy~\cite{bajcsy1988active}; information-gain exploration and
+next-best-view; why task-agnostic uncertainty reduction differs from
+decision-aware sensing.}
+
+\subsection{Planning Under Partial Observability}
+\eiman{POMDPs~\cite{kaelbling1998planning}; online/approximate solvers
+(e.g., POMCP, DESPOT); belief-space planning; value of
+information~\cite{howard1966information}.}
+
+\subsection{World Models and Occupancy Prediction}
+\eiman{Learned world models for planning~\cite{ha2018world,hafner2020dream};
+occupancy grids~\cite{elfes1989using}; learned map and occupancy prediction
+for navigation and exploration~\cite{katyal2019uncertainty,shrestha2019learned}.
+Position our model as a learned, calibrated prior for a decision-theoretic
+planner rather than a generative video/latent model.}
+
+% ===============================================================
+\section{Problem Formulation}
+\label{sec:problem}
+
+\aytan{Full POMDP derivation goes here. Below is the state definition from our
+notes as a starting point; please complete $A, T, R, O, Z$ and the belief
+update, and keep notation consistent with Sec.~\ref{sec:worldmodel}.}
+
+We model the task as a POMDP
+$\mathcal{P} = (\mathcal{S}, \mathcal{A}, T, R, \Omega, Z, \gamma)$.
+The state at time $t$ is
+\begin{equation}
+  s_t = (x_t, y_t, \theta_t, v_t, \phi_t, M, g, q_t),
+\end{equation}
+where $(x_t, y_t, \theta_t)$ is the robot pose, $v_t$ its velocity, $\phi_t$
+the sensor orientation, $M$ the true (hidden) obstacle map, $g$ the goal, and
+$q_t$ the queue of pending sensor observations and their remaining delays.
+The simulator holds the ground truth $M$ for evaluation, but the planner never
+receives hidden obstacle states.
+
+The planner maintains a belief $b_t$ over the blockage status of $K$ candidate
+routes, $\beta_k \in \{0, 1\}$ for $k = 1, \dots, K$.
+\aytan{Actions (motion + look left/right/forward/no-look), transition model,
+viewpoint-dependent observation model (accuracy 61.9\% at A, 82.2\% at B),
+reward (time, collision, goal bonus, sensing cost), belief update.}
+
+% ===============================================================
+\section{Learned Occupancy World Model}
+\label{sec:worldmodel}
+
+The POMDP in Sec.~\ref{sec:problem} needs a prior over what lies behind
+occlusions. A fixed prior (e.g., every route blocked with probability $0.5$)
+ignores structure that is visible in the partial map: corridor width, wall
+continuations, and the layout of already-observed obstacles. We learn this
+structure with an occupancy world model.
+
+\subsection{Model}
+Walls are known to the robot; obstacles are not. Let $\mathbf{m}_t$ be the
+robot's $H \times W$ grid at time $t$, encoded as four binary channels: known
+walls, cells observed free, obstacle cells observed, and unknown (non-wall,
+unobserved) cells. The world model $f_\theta$ outputs, for each cell $i$,
+\begin{equation}
+  \hat{p}_i = f_\theta(\mathbf{m}_t)_i \approx P(M_i = 1 \mid o_{1:t}),
+\end{equation}
+the probability that the cell holds an obstacle given all observations so far.
+We use a three-level U-Net~\cite{ronneberger2015unet} with 16 base channels
+(about $4.8 \times 10^5$ parameters), small enough for inference inside the
+planning loop. Observed cells are copied through unchanged.
+
+\subsection{Training}
+We procedurally generate $48 \times 48$ maps with a start area, a goal area,
+and two to five straight corridors (routes) of width one to three cells
+between them. Each route is blocked by an obstacle of length two to four cells
+with a probability that depends on structure the robot can see: narrower
+corridors, and corridors with debris visible near their entrance, are more
+likely to be blocked. The robot observes each map by 360-degree ray casting
+from one to four viewpoints in the start area, with a sensing range drawn
+between 8 and 20 cells, so most corridors are only partly visible. This gives
+pairs $(\mathbf{m}_t, M)$ of partial observations and ground-truth maps. The
+loss is binary cross-entropy over cells that are unknown to the robot,
+\begin{equation}
+  \mathcal{L}(\theta) = -\frac{1}{|U_t|} \sum_{i \in U_t}
+  \Big[ M_i \log \hat{p}_i + (1 - M_i) \log (1 - \hat{p}_i) \Big],
+\end{equation}
+where $U_t$ is the set of unknown cells. We train on 8{,}000 maps with AdamW
+and a cosine learning-rate schedule for 15 epochs, keeping the checkpoint with
+the lowest validation loss. Validation (1{,}000) and test (1{,}000) maps come
+from disjoint generator seeds, so all evaluation layouts are unseen.
+
+\subsection{Calibration}
+The planner consumes $\hat{p}_i$ as probabilities, so calibration matters more
+than accuracy: an overconfident model will suppress looks that would have
+changed the decision. We fit a temperature~\cite{guo2017calibration} on the
+validation set. The fitted value is $T = 1.00$: training with cross-entropy
+on unknown cells alone already yields calibrated cell probabilities. We keep
+the step because the route prior below sums many cell probabilities and is
+sensitive to small miscalibration (Sec.~\ref{sec:exp-wm}).
+
+\subsection{From Cell Predictions to Route Beliefs}
+Route $k$ is a sequence of cross-sections $\{S_{k,j}\}_j$ (for a straight
+corridor, its columns). An obstacle spans the full width, so the probability
+that slice $j$ is obstructed is $\hat{p}_{k,j} = \max_{i \in S_{k,j}} \hat{p}_i$.
+A single obstacle covers several consecutive slices, so the slices are
+strongly correlated and treating them as independent overstates the blockage
+probability of long routes. Instead we use the expected number of obstructed
+slices, $\mathbb{E}[\#\text{obstructed}] = P(\beta_k = 1)\,\bar{L}$, where
+$\bar{L}$ is the mean obstacle length:
+\begin{equation}
+  P(\beta_k = 1) = \min\Big(1, \tfrac{1}{\bar{L}} \textstyle\sum_j \hat{p}_{k,j}\Big).
+  \label{eq:route-prior}
+\end{equation}
+For a calibrated model this is exact in expectation. We compare it with the
+independent-slice estimate $1 - \prod_j (1 - \hat{p}_{k,j})$ in
+Sec.~\ref{sec:exp-wm}. The route prior replaces the fixed blockage probability
+in $b_0$, after which the belief is updated by the observation model of
+Sec.~\ref{sec:problem} as delayed measurements arrive.
+
+\subsection{Why a World Model Reduces Sensing}
+The value of observing route $k$ is large only when the belief
+$P(\beta_k = 1)$ lies near the decision boundary, i.e., when plausible
+outcomes of the observation would lead the planner to choose different
+routes. A world model that confidently predicts a route open or blocked moves
+its belief away from that boundary, so the decision-value bound of
+Sec.~\ref{sec:method} prunes the corresponding look. The world model and the
+pruning rule are therefore complementary: the model reduces uncertainty
+cheaply from structure, and the pruning rule spends sensing only on the
+uncertainty that remains decision-relevant.
+
+\herron{Optional if time allows: learn the viewpoint-dependent sensor accuracy
+$P(o \mid \beta_k, \text{viewpoint})$ from simulated observations with a small
+regressor, instead of hand-setting it.}
+
+% ===============================================================
+\section{Decision-Aware Sensing and Pruning}
+\label{sec:method}
+
+\aytan{Method section goes here: (1) greedy value-of-information planner;
+(2) sequential POMDP planner that can move to a better viewpoint before sensing
+(iteration 5); (3) decision-value bounds and the pruning rule. Include the
+algorithm box and the bound derivation. Refer to Eq.~\eqref{eq:route-prior}
+for where the world-model prior enters.}
+
+% ===============================================================
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Setup}
+\aytan{Simulator description: map families (number of routes: 2, 3, 5, 8, 15),
+sensing delay, sensor accuracy model, robot motion model, held-out maps,
+number of seeds. Include a figure of a representative map.}
+
+\noindent\textbf{Baselines.}
+\aytan{Always Look; forward-only sensing; periodic scanning; Greedy VOI;
+full POMDP without pruning; ours (POMDP + pruning).}
+
+\noindent\textbf{Metrics.} Success rate, collisions, completion time, number
+of looks, and planning time per step. For the world model we additionally
+report Brier score, negative log-likelihood, and ECE on held-out maps.
+
+\subsection{Decision-Aware Planning Results}
+\aytan{Main results table and the iteration-5 trajectory figure (Always Look
+senses at A with 61.9\% accuracy; Greedy VOI detours; POMDP moves to B and
+senses with 82.2\% accuracy). Pruning: planning-time vs.\ number of routes
+plot.}
+
+\subsection{Effect of the World-Model Prior}
+\label{sec:exp-wm}
+We run the same planner with three priors on held-out maps:
+(i) a fixed uniform prior, (ii) the learned world model, and (iii) an
+oracle prior computed from the true map distribution, which upper-bounds what
+any prior can provide.
+
+\begin{table}[t]
+\centering
+\caption{Effect of the belief prior on navigation. Mean $\pm$ std over
+\tbd{N} held-out maps and \tbd{S} seeds.}
+\label{tab:prior}
+\begin{tabular}{lcccc}
+\toprule
+Prior & Success $\uparrow$ & Time $\downarrow$ & Looks $\downarrow$ & Plan (ms) $\downarrow$ \\
+\midrule
+Fixed (uniform)   & \tbd{--} & \tbd{--} & \tbd{--} & \tbd{--} \\
+Learned (ours)    & \tbd{--} & \tbd{--} & \tbd{--} & \tbd{--} \\
+Oracle            & \tbd{--} & \tbd{--} & \tbd{--} & \tbd{--} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Route-blockage prediction on 1{,}000 held-out maps (3{,}339 routes
+whose obstacle, if any, is not yet visible). The fixed and oracle priors are
+combined with an exact Bayes update on which corridor cells were seen free.}
+\label{tab:wm-route}
+\begin{tabular}{lccc}
+\toprule
+Route prior & Brier $\downarrow$ & NLL $\downarrow$ & ECE $\downarrow$ \\
+\midrule
+Fixed ($p = 0.455$) + Bayes        & 0.241 & 0.674 & 0.031 \\
+World model, indep.\ slices        & 0.262 & 0.733 & 0.242 \\
+World model, Eq.~\eqref{eq:route-prior} (ours) & \textbf{0.200} & \textbf{0.583} & \textbf{0.027} \\
+\midrule
+Oracle + Bayes (upper bound)       & 0.183 & 0.545 & 0.018 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Prediction quality.} Table~\ref{tab:wm-route} evaluates the
+quantity the planner consumes: the probability that each route is blocked.
+The world model closes 72\% of the Brier-score gap and 71\% of the NLL gap
+between the fixed prior and the oracle, which knows the true per-route
+blockage probability. The independent-slice estimate is worse than the fixed
+prior and badly miscalibrated (ECE 0.242), because one obstacle spans several
+slices; Eq.~\eqref{eq:route-prior} corrects this. At the cell level, the
+world model lowers Brier score from 0.0175 to 0.0164 and NLL from 0.090 to
+0.076 relative to a constant base rate. These differences look small because
+98\% of unknown cells are free; route-level metrics are the meaningful
+comparison.
+
+\noindent\textbf{Miscalibrated world models.} To test robustness to an
+incorrect prior, we scale the model's temperature by
+$\tau \in \{0.25, 0.5, 1, 2, 4\}$ ($\tau < 1$: overconfident; $\tau > 1$:
+underconfident) and recompute route priors. Any miscalibration is harmful:
+route Brier score rises from 0.200 at $\tau = 1$ to 0.400 at $\tau = 0.5$ and
+0.548 at $\tau = 2$, worse than the fixed prior in both cases. Because the
+route prior aggregates probabilities over roughly 30 slices, small per-cell
+errors compound: flattening raises many near-zero cell probabilities and
+pushes routes toward ``blocked,'' while sharpening drives them toward zero and
+hides real obstacles. This supports calibrating the world model before
+handing it to a decision-theoretic planner.
+
+\tbd{Navigation impact (Table~\ref{tab:prior}) requires running Aytan's planner
+with each prior.}
+
+% ===============================================================
+\section{Discussion and Limitations}
+\label{sec:discussion}
+
+The route prior in Eq.~\eqref{eq:route-prior} assumes a known mean obstacle
+length and treats routes independently, so it ignores blockages that are
+correlated across routes. The world model is trained and tested on the same procedural map
+distribution; performance under distribution shift (e.g., real floor plans)
+is untested. Our evaluation is in a 2D simulator with ray-cast sensing.
+
+\aytan{Planner limitations: known robot pose (no localization uncertainty),
+discrete motion model, tightness of the decision-value bound, scaling with
+number of routes.}
+
+% ===============================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We studied when a robot should spend time and computation on perception
+during navigation. By judging observations by their decision value, initializing
+beliefs with a learned occupancy world model, and pruning sensing actions that
+cannot change the robot's route, the planner senses only where uncertainty
+matters. On held-out maps, the learned world model closes about 70\% of the
+gap between a fixed and an oracle prior in predicting which routes are
+blocked, and its benefit depends on calibration. \tbd{Add the main planning
+result.}
+Future work includes correlated blockage models, localization uncertainty,
+continuous-control MPC, and validation in Gazebo/ROS~2 and on hardware.
+
+% Acknowledgments are omitted for anonymous review.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

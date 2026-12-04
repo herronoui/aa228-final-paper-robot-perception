@@ -1,0 +1,70 @@
+# Occupancy world model
+
+Learned prior over hidden obstacles for the decision-aware active-perception
+planner (paper Sec. IV, "Learned Occupancy World Model").
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r worldmodel/requirements.txt
+```
+
+## Train and evaluate
+
+From the repository root:
+
+```bash
+.venv/bin/python -m worldmodel.train --out runs/default
+```
+
+Quick check that everything runs (about 20 s):
+
+```bash
+.venv/bin/python -m worldmodel.train --out runs/smoke --n-train 400 --n-val 100 --n-test 100 --epochs 2
+```
+
+Outputs in `--out`:
+
+| File | What it is |
+|---|---|
+| `wm.pt` | Checkpoint: weights, fitted temperature, simulator config |
+| `metrics.json` | Cell-level and route-level Brier / NLL / ECE on held-out maps |
+| `tables.tex` | LaTeX table rows for the paper |
+| `reliability.png` | Reliability diagram: fixed prior vs. raw vs. calibrated model |
+| `temperature_sweep.json` | Route-level metrics when the model is made over- or underconfident |
+
+## Files
+
+| File | Contents |
+|---|---|
+| `sim.py` | Procedural multi-route maps (known walls, uncertain obstacles), 360° ray casting, exact Bayes route posterior used for the fixed-prior and oracle baselines |
+| `model.py` | 3-level U-Net (about 480k parameters) |
+| `train.py` | Data generation, training, temperature scaling, evaluation |
+| `prior.py` | Interface for the POMDP planner |
+
+## Using it from the planner
+
+```python
+from worldmodel.prior import WorldModelPrior, route_prior
+from worldmodel.sim import route_slices
+
+wm = WorldModelPrior.load("runs/default/wm.pt")            # extra_temperature=tau for the miscalibration test
+probs = wm.predict_cells(walls, obs_free, obs_occ)          # HxW bool arrays in, HxW P(obstacle) out
+p_blocked = route_prior(probs, route_slices(row, width, col0, col1), mode="mass")
+```
+
+`p_blocked` replaces the fixed blockage probability in the POMDP's initial
+belief. After that, the planner's own observation model updates the belief as
+usual.
+
+If the planner's grid is not 48×48, the model still runs (it is fully
+convolutional and pads to a multiple of 8). It was trained only on this
+simulator's map distribution, though, so retrain on the planner's maps if they
+look different.
+
+## Baselines in the evaluation
+
+- **Fixed prior:** one blockage probability (the training-set average) for every route, updated with exact Bayes on which corridor cells were seen free.
+- **Oracle prior:** the simulator's true per-route blockage probability, with the same exact Bayes update. No prior can do better than this.
+- **World model:** route probability from the learned cell probabilities. `mass` divides the summed slice probabilities by the mean obstacle length. `indep` treats slices as independent. `max` takes the largest slice probability.
