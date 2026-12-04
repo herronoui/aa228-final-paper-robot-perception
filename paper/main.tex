@@ -363,6 +363,7 @@ of the fixed-to-oracle Brier gap closed. The fixed, logistic and oracle priors
 use an exact Bayes update on which corridor cells were seen free.}
 \label{tab:wm-route}
 \setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lcccc}
 \toprule
 Route prior & Brier $\downarrow$ & NLL $\downarrow$ & ECE $\downarrow$ & Gap \\
@@ -374,7 +375,7 @@ World model (3 seeds)          & $0.207 \pm .002$ & $0.606 \pm .012$ & $0.026 \p
 \midrule
 Oracle (upper bound)           & 0.187 {\scriptsize [.180, .194]} & 0.555 & 0.012 & 100\% \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \begin{figure}[t]
@@ -407,6 +408,7 @@ world model and baselines are trained or fitted on the original
 distribution. Last column: world model minus fixed prior, 95\% CI.}
 \label{tab:shift}
 \setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccccc}
 \toprule
 Shift & Fixed & Logistic & WM & Oracle & WM $-$ Fixed \\
@@ -415,7 +417,7 @@ Larger maps ($64^2$)   & 0.247 & 0.204 & 0.209 & 0.185 & $-0.037$ {\scriptsize [
 Blockage statistics    & 0.227 & 0.184 & 0.182 & 0.133 & $-0.045$ {\scriptsize [$-.052, -.038$]} \\
 Short sensing range    & 0.247 & 0.210 & 0.207 & 0.186 & $-0.040$ {\scriptsize [$-.048, -.032$]} \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \noindent\textbf{Distribution shift.} Table~\ref{tab:shift} tests maps
