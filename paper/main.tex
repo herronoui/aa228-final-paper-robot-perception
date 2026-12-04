@@ -113,15 +113,20 @@ seeds, training-set sizes, and distribution shifts.
         with viewpoint-dependent sensing, which captures indirect information
         value (moving to see better before deciding).
   \item A learned, calibrated occupancy world model that supplies both the
-        belief prior and the predicted outcome of each candidate look.
+        belief prior and the predicted outcome of each candidate look, with a
+        route-level estimator that accounts for the correlation between
+        neighbouring cells.
+  \item A rigorous, three-level evaluation of the world model with paired
+        cluster-bootstrap confidence intervals: \emph{prediction} (cell and
+        route level, three seeds, a hand-engineered baseline, an estimator
+        ablation, training-set size); \emph{robustness} (three distribution
+        shifts, miscalibration); and \emph{decision impact} (inside an
+        unmodified exact POMDP planner on 2{,}000 maps, as the prior and as
+        the look model, at two horizons).
   \item Evidence that the world model's look predictions change planning
         behaviour: with them, the planner moves to better viewpoints and
         looking reduces cost significantly, whereas with a hand-coded sensor
         model it does not.
-  \item A rigorous evaluation of the world model: three seeds, paired
-        cluster-bootstrap confidence intervals, a hand-engineered baseline,
-        training-set size, three distribution shifts, and calibration stress
-        tests.
 \end{itemize}
 
 \aytan{Check the contributions list. The pruning claim was removed because
@@ -251,10 +256,12 @@ $\bar{L}$ is the mean obstacle length:
   P(\beta_k = 1) = \min\Big(1, \tfrac{1}{\bar{L}} \textstyle\sum_j \hat{p}_{k,j}\Big).
   \label{eq:route-prior}
 \end{equation}
-For a calibrated model this is exact in expectation. (Treating slices as
-independent, $1 - \prod_j (1 - \hat{p}_{k,j})$, is worse than the fixed prior
-on held-out maps: Brier score 0.262 vs.\ 0.241.) The route prior replaces the
-fixed blockage probability in $b_0$.
+For a calibrated model this is exact in expectation. The obvious
+alternatives fail: treating slices as independent,
+$1 - \prod_j (1 - \hat{p}_{k,j})$, or taking the most likely slice,
+$\max_j \hat{p}_{k,j}$, are both worse than the fixed prior
+(Table~\ref{tab:estimator}). The route prior replaces the fixed blockage
+probability in $b_0$.
 
 \subsection{Predicting What a Look Will Reveal}
 \label{sec:look-model}
@@ -286,6 +293,17 @@ world model moves confident routes away from the boundary and places
 uncertain ones near it (i), and Eq.~\eqref{eq:coverage} tells the planner
 which viewpoints make a look decisive (ii). Section~\ref{sec:exp-look} shows
 both effects in the planner's behaviour.
+
+\subsection{Evaluation Overview}
+We evaluate the world model at three levels (Sec.~\ref{sec:experiments}).
+\emph{Prediction} (Sec.~\ref{sec:exp-wm}): are its cell and route
+probabilities accurate and calibrated, across seeds and data sizes, and is
+the route estimator in Eq.~\eqref{eq:route-prior} the right one?
+\emph{Robustness} (Sec.~\ref{sec:exp-robust}): does it still help under
+distribution shift, and how sensitive is the planner-facing output to
+miscalibration? \emph{Decision impact} (Secs.~\ref{sec:exp-prior}
+and~\ref{sec:exp-look}): does it lower the cost of an unmodified exact
+POMDP planner, first as the prior and then also as the look model?
 
 \herron{Optional: learn $f(x,k)$ directly with an action-conditioned head
 instead of Eq.~\eqref{eq:coverage}.}
@@ -341,8 +359,8 @@ once); information gain (entropy reduction, once); greedy value of
 information ($H = 1$); and the sequential POMDP planner ($H = 3$ unless
 stated).
 
-\noindent\textbf{Statistics.} All world-model evaluations use the same 999
-held-out maps (3{,}294 routes whose obstacle, if any, is not yet visible);
+\noindent\textbf{Statistics.} Unless stated otherwise, world-model
+evaluations use the same 999 held-out maps (3{,}294 routes whose obstacle, if any, is not yet visible);
 planning uses 2{,}000 held-out maps. Confidence intervals are 95\%
 cluster-bootstrap intervals (2{,}000 resamples) that resample whole maps.
 Comparisons are paired: every model is run on the same maps with the same
@@ -352,7 +370,7 @@ sensor noise.
 your intent for the planner, and add the single-map case study
 (Sec.~\ref{sec:exp-single}).}
 
-\subsection{World-Model Prediction Quality}
+\subsection{World Model: Prediction Quality}
 \label{sec:exp-wm}
 
 \begin{table}[t]
@@ -399,7 +417,40 @@ matches a logistic prior fitted on the generator's own blockage features
 (corridor width and visible debris), without being told which features
 matter. Figure~\ref{fig:wm} shows that its predictions are calibrated and
 that it needs data: with 1{,}000 training maps it is no better than the fixed
-prior (0.241), and it improves steadily to 0.206 at 8{,}000.
+prior (0.241) and is poorly calibrated (ECE 0.082), and it improves steadily
+to 0.206 (ECE 0.024) at 8{,}000. Under NLL, which penalizes confident errors
+more heavily, the three seeds close $57 \pm 10\%$ of the gap.
+
+\begin{table}[t]
+\centering
+\caption{Route estimator ablation: the same world-model cell probabilities
+turned into route probabilities in three ways (test split of 1{,}000 maps,
+3{,}339 undecided routes).}
+\label{tab:estimator}
+\begin{tabular}{lccc}
+\toprule
+Route estimator & Brier $\downarrow$ & NLL $\downarrow$ & ECE $\downarrow$ \\
+\midrule
+Fixed prior                          & 0.241 & 0.674 & 0.031 \\
+Max over slices                      & 0.379 & 1.239 & 0.379 \\
+Independent slices                   & 0.262 & 0.733 & 0.242 \\
+Expected mass, Eq.~\eqref{eq:route-prior} & \textbf{0.200} & \textbf{0.583} & \textbf{0.027} \\
+\midrule
+Oracle                               & 0.183 & 0.545 & 0.018 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Cell level and route estimator.} Over 601{,}121 unknown
+cells in the test split, the world model lowers cell-level Brier score from
+0.0175 (fixed per-cell rate) to 0.0164 and NLL from 0.089 to 0.076, with
+ECE below 0.001. Good cell probabilities are not enough on their own:
+Table~\ref{tab:estimator} turns the same cell predictions into route
+probabilities in three ways. Taking the maximum over slices or treating
+slices as independent ignores that one obstacle spans several slices; both
+are badly miscalibrated (ECE 0.38 and 0.24) and worse than the fixed prior.
+Only the expected-mass estimator of Eq.~\eqref{eq:route-prior} turns the
+world model's cell predictions into a better route prior.
 
 \begin{table}[t]
 \centering
@@ -420,11 +471,18 @@ Short sensing range    & 0.247 & 0.210 & 0.207 & 0.186 & $-0.040$ {\scriptsize [
 \end{tabular}}
 \end{table}
 
+\subsection{World Model: Robustness}
+\label{sec:exp-robust}
+
 \noindent\textbf{Distribution shift.} Table~\ref{tab:shift} tests maps
 larger than any seen in training, different blockage statistics (debris more
 predictive, lower base rate), and a sensing range of 4--10 cells instead of
 8--20. The world model remains significantly better than the fixed prior in
-all three, closing 61\%, 48\% and 66\% of the gap to the oracle.
+all three, closing 61\%, 48\% and 66\% of the gap to the oracle. It matches
+or beats the hand-engineered logistic prior when the blockage statistics or
+the sensing range change (48\% vs.\ 45\%, 66\% vs.\ 61\%), but falls behind
+it on larger maps (61\% vs.\ 69\%), where corridors are longer than any seen
+in training.
 
 \noindent\textbf{Miscalibration.} Scaling the model's temperature by
 $\tau = 0.75$ or $1.5$ raises route Brier score from 0.206 to 0.281 and 0.426,
@@ -433,7 +491,7 @@ the route prior aggregates probabilities over roughly 30 slices, small
 per-cell errors compound: flattening raises many near-zero probabilities and
 pushes routes toward ``blocked,'' while sharpening hides real obstacles.
 
-\subsection{Planning with the World-Model Prior}
+\subsection{World Model as the Planner's Prior}
 \label{sec:exp-prior}
 
 \begin{table}[t]
@@ -462,12 +520,17 @@ behaviour changes qualitatively. With the fixed prior every route looks
 equally risky, the guaranteed detour dominates, and the planner almost never
 looks (0.009 looks per episode). With the world model it takes corridors it
 is confident about and gathers information when it is not (0.23 looks and
-0.29 moves per episode). This
+0.29 moves per episode); in 19.7\% of episodes it moves to a vantage point
+and then looks, versus 0.9\% with the fixed prior. The gain does not depend
+on lookahead: the world-model prior also lowers the cost of greedy value of
+information by 0.41 (CI $[0.08, 0.72]$) and of the POMDP planner at $H = 2$
+by 0.48 (CI $[0.17, 0.78]$). Its overhead is one 2\,ms forward pass per map;
+planning itself takes under 0.1\,ms per episode. This
 also raises the collision rate from 0.1\% to 5.3\% (oracle: 6.3\%): lower
 expected cost comes from accepting calculated risks, which a fixed prior
 cannot justify.
 
-\subsection{Predicting Look Outcomes}
+\subsection{World Model as the Look Model}
 \label{sec:exp-look}
 
 \begin{table}[t]
@@ -488,7 +551,9 @@ ray casts. $\Delta$: paired cost difference to (A), 95\% CI.}
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:look} isolates the look model. With the world model supplying
+Table~\ref{tab:look} isolates the look model, whose reveal probabilities
+are close to calibrated (Sec.~\ref{sec:look-model}: predicted 0.312,
+observed 0.326). With the world model supplying
 both the prior and the look predictions (C), the planner's cost falls by 0.85
 relative to the fixed prior with the hand-coded sensor model (A): 85\% of the
 oracle's improvement. Replacing only the look model, (B) to (C), lowers cost
