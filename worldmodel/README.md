@@ -77,13 +77,17 @@ From the repository root (after `sh worldmodel/run_all.sh` has trained every che
 .venv/bin/python -m worldmodel.experiments --out results
 .venv/bin/python -m worldmodel.bridge --out results --n-maps 2000
 .venv/bin/python -m worldmodel.bridge_look --out results --n-maps 2000
+.venv/bin/python -m worldmodel.revision --out results
+.venv/bin/python -m worldmodel.lookhead --out results
 ```
 
 | Script | Paper | Output |
 |---|---|---|
 | `experiments.py` | Tables I–II, Fig. 1: route prediction with bootstrap CIs, three seeds, logistic baseline, training-set size, distribution shift, miscalibration, latency | `results/experiments.json`, `results/figs/*.pdf` |
-| `bridge.py` | Table III, pruning: runs Aytan's unmodified `planner_aytan/iteration5.py` and `iteration6.py` on generated maps with fixed, world-model and oracle priors | `results/bridge.json` |
-| `bridge_look.py` | Table IV: same planner with looks executed as ray casts, and the world model also predicting what each look reveals | `results/bridge_look.json` |
+| `bridge.py` | Matched-noise planning results and pruning (Sec. VI): runs Aytan's unmodified `planner_aytan/iteration5.py` and `iteration6.py` on generated maps with fixed, world-model and oracle priors | `results/bridge.json` |
+| `bridge_look.py` | Same planner with looks executed as ray casts, and the world model also predicting what each look reveals; reveal-rate check | `results/bridge_look.json` |
+| `revision.py` | Table III (planning controls: logistic prior, analytic look model, all WM seeds), collision-cost sweep, cold-cache timing, estimator ablation on the main set (Table I lower block), obstacle-length shift (Table II) | `results/revision.json` |
+| `lookhead.py` | Learned action-conditioned look head (Sec. IV-D, row E of Table III) | `results/lookhead.json` |
 
 `planner_aytan/` is a copy of her code; `SOURCE.txt` records the commit. The
 bridge sets her module's map tables (viewpoints, routes, sensor accuracy,
