@@ -75,10 +75,9 @@ look is more informative. Each look costs time, and often its answer would not
 change what the robot does next. Classical active
 perception~\cite{bajcsy1988active} and information-gain exploration treat
 uncertainty reduction as a goal in itself; for a robot with a task,
-uncertainty matters only insofar as it can cause a wrong action. In our
-single-map study (Sec.~\ref{sec:exp-single}), a heuristic that rotated the
-sensor toward uncertain cells near the planned route followed the same paths
-as forward-only sensing and was slower.
+uncertainty matters only insofar as it can cause a wrong action. In our single-map study (Sec.~\ref{sec:exp-single}), the greedy planner
+takes the detour, while the sequential planner first moves to a viewpoint
+where a more accurate reading can change its route choice.
 
 We therefore ask \emph{when acquiring a particular observation is worth it
 for the controller}. A decision-theoretic planner that values looks by their
@@ -203,7 +202,13 @@ the blockage belief unchanged.
 A fixed prior and a distance-based sensor model ignore structure visible in
 the partial map: corridor width, nearby debris, which parts of a corridor are
 already seen free, and how much of a corridor each viewpoint can see. We learn
-this structure.
+this structure. The world model runs once, on the partial map at the start of
+an episode, and supplies the planner of Sec.~\ref{sec:method} with two
+quantities: the initial route beliefs $b_k$ (Eq.~\eqref{eq:route-prior}) and
+the look likelihood $f(x,k)$ (Eq.~\eqref{eq:coverage} or the learned head of
+Sec.~\ref{sec:look-head}). The planner never sees the map. Moves return no
+observation and a look updates only $b_k$, so the world model is not re-run
+during an episode.
 
 \subsection{Model and Training}
 Walls are known to the robot; obstacles are not. Let $\mathbf{m}_t$ be the
@@ -276,10 +281,10 @@ times.
 A look at route $k$ from viewpoint $x$ sees the unseen slices $V(x,k)$ within
 range and line of sight, and reveals the obstacle if and only if they overlap
 it. Ray casts give no false positives, so with
-$f(x,k) = P(\text{reveal} \mid \beta_k{=}1)$ a look reports ``blocked'' with
-probability $b_k f$ and otherwise updates the belief to
-$b_k (1 - f)/(1 - b_k f)$. We estimate $f$ as the share of predicted
-obstruction mass that $x$ can see,
+$f(x,k) = P(\text{reveal} \mid \beta_k{=}1)$ the look is the sensor of
+Sec.~\ref{sec:problem} with $Z_1(1)=f$ and $Z_0(1)=0$: a ``blocked'' report
+is conclusive. We estimate $f$ as the share of predicted obstruction mass
+that $x$ can see,
 \begin{equation}
   f(x,k) = \frac{\sum_{j \in V(x,k)} \hat{p}_{k,j}}
                 {\sum_{j \in U_k} \hat{p}_{k,j}},
@@ -596,8 +601,7 @@ slower (ratio of median times; 0.6\,ms exact vs.\ 2.4\,ms pruned at $H = 4$).
 We evaluate the viewpoint-aware stopping rule separately on the controlled
 map, where each look gives a noisy binary reading with known accuracy
 (Sec.~\ref{sec:exp-single}).
-\aytan{Please decide how to present the pruning contribution. It may pay off
-at longer horizons or with more viewpoints and routes.}
+
 
 \subsection{Single-Map Case Study}
 \label{sec:exp-single}
