@@ -61,7 +61,8 @@ with the true blockage probabilities. When blockage depends on spatial
 context that per-route features miss, it outperforms them: it closes 72\% of
 the gap to the true blockage probabilities, against 49\% for a logistic prior
 with an engineered context feature, and lowers planning cost by 0.49
-relative to that prior. Gains over a fixed prior come with more collisions (4.2\% vs.\ 0.1\%) and
+relative to that prior, with a prediction advantage that grows with the
+strength of the context. Gains over a fixed prior come with more collisions (4.2\% vs.\ 0.1\%) and
 recover 13\% of the gap to full map knowledge.
 \end{abstract}
 
@@ -109,7 +110,8 @@ we learn both quantities from the robot's partial map.
         When blockage follows per-route features, the learned model matches
         priors and look models given the generator's parameters; when it
         depends on latent spatial context, it beats a logistic prior with an
-        engineered context feature in prediction and planning.
+        engineered context feature in prediction and planning, with a prediction
+        advantage that grows with context strength.
         Both come with a collision-risk trade-off that we quantify.
 \end{itemize}
 
@@ -634,6 +636,18 @@ on zone maps (Brier $-0.010$, CI $[-0.013, -0.006]$) and matches the
 context-feature prior, although it is the least calibrated prior (ECE
 0.052).
 
+The context strength $e$ is our design choice, so we sweep it
+($e \in \{0, 1, 2, 4\}$, one seed each). As $e$ grows, the Brier gap closed
+by the logistic prior falls from 81\% to 38\% and with the context feature
+from 81\% to 49\%, while the world model stays between 72\% and 79\%. Its
+Brier advantage over the context-feature prior grows from none at $e = 0$
+($+0.001$, CI $[-0.001, 0.002]$) to $-0.007$ (CI $[-0.012, -0.002]$) at
+$e = 2$ and $-0.020$ at $e = 4$; its planning advantage is significant only
+at $e = 4$ (at $e = 1$: $+0.19$, CI $[-0.09, 0.48]$). A logistic prior given
+the true zone proximity $g$, which no robot observes, closes 82-95\% of the
+gap and plans 0.26 to 0.30 better than the world model, which bounds what
+better context inference could add.
+
 \subsection{Pruning on Generated Maps}
 \label{sec:exp-prune}
 On 200 maps with the world-model prior, the certified relaxation bound (each
@@ -716,7 +730,8 @@ occupancy world model supplies both. Where hand features suffice, it matches
 priors and look models given the generator's parameters and achieves 77\% of
 the oracle prior's cost reduction (three seeds). Where blockage depends on
 spatial context those features miss, it beats an engineered context prior in
-both prediction and planning. Both gains come with more collisions
+both prediction and planning, increasingly so as context matters more. Both
+gains come with more collisions
 than a fixed prior. Future work includes beliefs that propagate correlated
 evidence across routes, slice-level beliefs, real floor plans, localization
 uncertainty, and validation in Gazebo/ROS~2 and on hardware.
