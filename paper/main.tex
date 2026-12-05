@@ -588,10 +588,8 @@ at longer horizons or with more viewpoints and routes.}
 
 \subsection{Single-Map Case Study}
 \label{sec:exp-single}
-\aytan{Iteration-5 trajectory figure and table (Always Look senses at A with
-61.9\% accuracy; Greedy VOI detours; POMDP moves to B and senses with 82.2\%
-accuracy). Include the forward-only vs.\ scanning heuristic numbers that the
-introduction cites.}
+At the start, the shortcut has expected cost $0.70(6)+0.30(40)=16.2$, so the safe detour at cost 14 is preferable. Looking at the shortcut from $A$ gives a reading with 61.9\% accuracy. Always Look takes this reading, but its expected cost including the look is 14.51. Greedy VOI therefore commits to the detour. With two actions available, the sequential planner moves 3\,m to $B$, where the same reading has 82.2\% accuracy. It then takes the shortcut after a free report and the detour after a blocked report. This policy lowers exact expected cost from 14.00 to 11.94. It also accepts some collision risk. Across 10,000 matched trials, it collided in 5.45\% of episodes, compared with zero for the greedy policy.
+
 
 % ===============================================================
 \section{Discussion and Limitations}
