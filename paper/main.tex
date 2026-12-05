@@ -91,10 +91,11 @@ we learn both quantities from the robot's partial map.
 
 \noindent\textbf{Contributions.}
 \begin{itemize}
-  \item A decision-aware formulation of active perception for navigation with
-        viewpoint-dependent sensing, solved by exhaustive belief-tree search,
-        that captures indirect information value (moving to see better before
-        deciding).
+  \item A POMDP formulation of decision-aware active perception for navigation
+        with viewpoint-dependent sensing. The planner can move to a better
+        viewpoint before looking. In the single-map study, a viewpoint-aware
+        bound certifies when no policy that takes another reading can achieve
+        lower expected cost than the best plan without further sensing.
   \item An occupancy world model that supplies both quantities the planner
         needs, the route prior and the predicted outcome of each candidate
         look, through a route estimator whose exactness conditions we state
@@ -106,68 +107,93 @@ we learn both quantities from the robot's partial map.
         expose the collision-risk trade-off.
 \end{itemize}
 
-\aytan{Check the first contribution against your sections. The pruning claim
-was removed because the certified bound preserves every decision but prunes
-few nodes on the generated maps (Sec.~\ref{sec:exp-prune}).}
-
 % ===============================================================
 \section{Related Work}
 \label{sec:related}
 
-\eiman{Literature review goes here (0.75--1 column). Verify every entry in
-references.bib (all entries were checked against publisher records on
-Dec.~5; the team checklist forbids external links in the PDF). Discuss the
-closest prior art, now in the bib: CTP with remote
-sensing~\cite{bnaya2009ctp}; learned priors for planning in unknown
-maps~\cite{stein2018subgoals,richter2015bayesian}; occupancy anticipation and
-map prediction~\cite{ramakrishnan2020occupancy,georgakis2022learning}.}
+We draw on three lines of work. For each, we state what we take from it and
+where we depart from it.
 
-\subsection{Active Perception and Information Gathering}
-\eiman{Bajcsy~\cite{bajcsy1988active}; information-gain exploration and
-next-best-view; why task-agnostic uncertainty reduction differs from
-decision-aware sensing.}
+\subsection{Active Perception and the Value of Information}
+Active perception treats sensing as an action chosen for the
+task~\cite{bajcsy1988active}. Most robotic instances, surveyed
+by~\citet{placed2023active}, select views by expected information gain or
+next-best-view criteria, which reward any reduction in uncertainty, including
+uncertainty that cannot change what the robot does. Value of
+information~\cite{howard1966information} instead scores an observation by the
+improvement in the decision it enables, and nonmyopic view
+planning~\cite{atanasov2014nonmyopic} extends such reasoning to sequences of
+views. We apply value of information to navigation: a look is worth its cost
+only if it can change which route the robot takes, and moving to a better
+viewpoint can be worth its cost only through the looks it enables.
 
 \subsection{Planning Under Partial Observability}
-\eiman{POMDPs~\cite{kaelbling1998planning}; online/approximate solvers
-(POMCP~\cite{silver2010pomcp}, DESPOT~\cite{somani2013despot}); belief-space planning; value of
-information~\cite{howard1966information}.}
+Navigation with occluded sensing is a POMDP~\cite{kaelbling1998planning}.
+Online solvers such as POMCP~\cite{silver2010pomcp} and
+DESPOT~\cite{somani2013despot} scale to large POMDPs by sampling, and forward
+simulation has been applied to robotic exploration~\cite{lauri2016forward}.
+These solvers take the model of the hidden state and of the observations as
+given. Our problem is small enough to search exhaustively
+(Sec.~\ref{sec:method}), so planning error is not a confound and performance
+is limited by the accuracy of those two models, which we learn. The closest
+problem structure is the Canadian Traveller Problem with remote
+sensing~\cite{bnaya2009ctp}, in which an agent pays to learn whether edges are
+blocked before committing to a path; there the blockage probabilities and
+sensing outcomes are known, whereas we predict both from a partial map.
 
-\subsection{World Models and Occupancy Prediction}
-\eiman{Learned world models for planning~\cite{ha2018world,hafner2020dream};
-occupancy grids~\cite{elfes1989using}; learned map and occupancy prediction
-for navigation and exploration~\cite{katyal2019uncertainty,shrestha2019learned}.
-Position our model as a learned prior and observation model for a
-decision-theoretic planner rather than a generative video/latent model.}
+\subsection{Learned Map Prediction for Navigation}
+Occupancy grids represent a robot's map probabilistically~\cite{elfes1989using}.
+Learned models predict what lies in unobserved
+regions~\cite{katyal2019uncertainty,shrestha2019learned,ramakrishnan2020occupancy,georgakis2022learning}
+and use the prediction to choose exploration or navigation goals; learned
+world models predict future states for policy
+learning~\cite{ha2018world,hafner2020dream}. Closest to our use,
+\citet{stein2018subgoals} learn the probability that a frontier leads to the
+goal and plan over these estimates, and \citet{richter2015bayesian} learn
+collision probabilities as a prior for navigating unknown environments. These
+methods use learned predictions to decide where to go. We use them to decide
+whether a look is worth taking, which needs two probabilities the planner can
+act on: that a route is blocked, and that a look from a given viewpoint
+reveals the blockage. Because neural networks are often
+miscalibrated~\cite{guo2017calibration}, we evaluate both as probabilities
+(Sec.~\ref{sec:exp-wm}) and inside the planner they feed
+(Sec.~\ref{sec:exp-plan}).
+
+\noindent\textbf{Our position.} Relative to this literature, we (i) decide
+when to look, and where to look from, by value of information rather than
+information gain; (ii) learn the route prior and the look model that such a
+planner needs, which POMDP solvers and the Canadian Traveller Problem assume
+are given; and (iii) test whether the learned predictions improve decisions
+against priors and look models that are given the generator's parameters.
 
 % ===============================================================
 \section{Problem Formulation}
 \label{sec:problem}
+We use a finite-horizon POMDP $\mathcal P=(\mathcal S,\mathcal A,T,R,\Omega,Z,\gamma)$. Its nonterminal state is $s=(x,m,h)$, where $m$ is a static binary blockage configuration and $h$ is the number of optional actions remaining. The robot knows its current viewpoint $x$, the goal, and the paths it can follow. The map $M$ is fixed during an episode. The hidden configuration $m$ records the blockage variables derived
+from $M$: one per route in the route-level model and one per obstacle
+site in the single-map study. Let $\beta_k(M)\in\{0,1\}$ indicate whether route $k$ is blocked, and let $b_k=P(\beta_k=1\mid\mathcal H_t)$ denote its blockage probability given the action and observation history $\mathcal H_t$. In the route-level model, the planner maintains one marginal per route and treats the uncertain routes as independent. The world model initializes these marginals from the partial map (Eq.~\eqref{eq:route-prior}). In the single-map study, the belief is over two independent obstacle sites, and a route is blocked if any site on its remaining path is occupied.
 
-\aytan{Full POMDP derivation goes here. Define the model that the planner
-actually solves: a factored belief (one independent Bernoulli per route), the
-viewpoint graph, the action budget $H$ (every move or look uses one unit and
-commitment is forced at $H = 0$), commit semantics, and the observation model
-for each sensor type. Either remove $v_t$, $\phi_t$, $q_t$ below or show where
-they enter; the planner does not use them. Keep notation consistent with
-Sec.~\ref{sec:worldmodel}.}
+A move to an adjacent viewpoint $y$ is deterministic, costs the edge length $d(x,y)$, and returns no observation. A look at a visible target costs $c_s$, leaves the robot at $x$, and returns a binary observation before the next decision. Each move or look uses one unit of the action budget. Committing to route $k$ ends the episode. A free route costs its remaining length $\ell_k(x)$, while a blocked route incurs the terminal cost $C=40$. Previously incurred motion and sensing costs are retained. With $p_k$ the blockage probability of the remaining path, the expected cost of commitment is
+\[
+ J_k(x,b)=(1-p_k)\ell_k(x)+p_k C,\qquad D(x,b)=\min_k J_k(x,b).
+\]
+Here $p_k=b_k$ for a route represented by a single blockage variable. For a path crossing several independent obstacle sites with marginals $b_i$, $p_k=1-\prod_{i\text{ on path}}(1-b_i)$. We minimize total undiscounted cost ($\gamma=1$), equivalently maximizing reward equal to negative cost.
 
-We model the task as a POMDP
-$\mathcal{P} = (\mathcal{S}, \mathcal{A}, T, R, \Omega, Z, \gamma)$.
-The state at time $t$ is
-\begin{equation}
-  s_t = (x_t, y_t, \theta_t, v_t, \phi_t, M, g, q_t),
-\end{equation}
-where $(x_t, y_t, \theta_t)$ is the robot pose, $v_t$ its velocity, $\phi_t$
-the sensor orientation, $M$ the true (hidden) obstacle map, $g$ the goal, and
-$q_t$ the queue of pending sensor observations and their remaining delays.
-The planner never receives hidden obstacle states.
-
-The planner maintains a belief $b_t$ over the blockage status of $K$ candidate
-routes, $\beta_k \in \{0, 1\}$ for $k = 1, \dots, K$. At each step it may move
-to a neighbouring viewpoint, look at a route, or commit to a route; committing
-to a blocked route incurs a collision cost.
-\aytan{Transition model, observation model, reward (path length, sensing
-cost, collision cost 40), belief update.}
+The observation alphabet is $\Omega=\{0,1,\varnothing\}$, where 1 denotes a positive report, 0 a negative report, and $\varnothing$ no report. Let $B$ be the binary blockage variable for the target of a look
+and let $p=P(B=1\mid\mathcal H_t)$. For a route-level look at route
+$k$, $p=b_k$. In the single-map study, $p$ is the blockage probability
+of the observed obstacle site. Given the viewpoint and target, write
+$Z_i(z)$ for the likelihood of report $z$ when $B=i$. The probability
+of the report and the updated blockage probability are
+\[
+  w_z=pZ_1(z)+(1-p)Z_0(z), \qquad
+  p^z=\frac{pZ_1(z)}{w_z} \quad (w_z>0).
+\]
+For the symmetric sensor with accuracy $q$, $Z_1(1)=q$ and
+$Z_0(1)=1-q$. For the learned look model, $Z_1(1)=f(x,k)$ and
+$Z_0(1)=0$, with $f(x,k)$ given by Eq.~\eqref{eq:coverage}.
+A look updates only the observed target's marginal. A move leaves
+the blockage belief unchanged.
 
 % ===============================================================
 \section{Learned Occupancy World Model}
@@ -269,20 +295,52 @@ training maps (disjoint seeds), with the world model frozen.
 \section{Decision-Aware Sensing and Pruning}
 \label{sec:method}
 
-\aytan{Method section goes here: (1) greedy value-of-information planner;
-(2) sequential POMDP planner that can move to a better viewpoint before sensing
-(iteration 5); (3) the certified relaxation bound and pruning rule
-(iteration 6). Include the algorithm box, the complexity
-$O((2|\mathcal{O}| + |\mathcal{N}|)^H)$, and the bound derivation.}
+\textit{One-step value of information.} Let $b^z$ denote the belief
+vector after updating the observed target's marginal using the posterior
+$p^z$ from Sec.~\ref{sec:problem}. The expected net saving from looking
+at target $k$ once and then committing is
+\[
+  D(x,b)-\left(c_s+\sum_{z\in\{0,1\}} w_z D(x,b^z)\right).
+\]
+A reading can reduce uncertainty and still have zero value before sensing cost if the same route remains optimal after either report. The greedy baseline compares commitment, a look followed by commitment, and a move followed by commitment. It repeats this one-step comparison within the shared execution budget.
 
-The planner is an exhaustive belief-tree search over the factored route
-belief. At each belief it compares committing to the best route against every
-feasible look (both outcomes, weighted by their predicted probabilities) and
-every viewpoint move, within a budget of $H$ remaining actions, and replans
-after every executed action. Greedy value of information is the same search
-with $H = 1$. The world model enters only through the prior $b_0$
-(Eq.~\eqref{eq:route-prior}) and the look model (Eq.~\eqref{eq:coverage} or
-Sec.~\ref{sec:look-head}).
+\textit{Sequential planning.} Let $h$ count the optional actions remaining before commitment. With $V_0(x,b)=D(x,b)$, the recursion is
+\begin{align*}
+ Q_{\rm move}(y)&=d(x,y)+V_{h-1}(y,b),\\
+ Q_{\rm look}(k)&=c_s+\sum_z w_z V_{h-1}(x,b^z),\\
+ V_h(x,b)&=\min\{D(x,b),\min_y Q_{\rm move}(y),\min_k Q_{\rm look}(k)\}.
+\end{align*}
+At execution time the robot takes the selected action and replans after the transition or report. A move has no immediate sensing benefit. Its value can come from a later look whose accuracy depends on the new viewpoint.
+
+\textit{Certified pruning.} For a possible blockage configuration $m$, let $F_h(x,m)$ be the minimum cost if $m$ were revealed for free. We compute $F_0$ by taking the cheapest commitment in that configuration. For $h>0$, we also compare every feasible move followed by $F_{h-1}$. Since a planner that knows $m$ can follow any feasible path and omit sensing costs, its cost is a lower bound. Averaging over configurations under the current belief gives
+\[
+ L_h(x,b)=\sum_m P(m\mid b)F_h(x,m)\le V_h(x,b).
+\]
+The bound for moving to $y$ is $d(x,y)+L_{h-1}(y,b)$. For looking it is $c_s+L_{h-1}(x,b)$, since averaging the posterior configuration weights over possible reports recovers the current belief. If a branch's lower bound exceeds the best feasible cost already found, expanding it cannot improve the decision. The bound sums over possible maps using their belief weights. The realized map is available only to the simulator.
+
+\noindent\textit{Viewpoint-aware stopping rule.}
+In the single-map model, a report from a sensor of accuracy $q$ changes the log odds of its target by $\pm\log(q/(1-q))$. For each target, we bound the cumulative change over the remaining moves and looks. This gives an interval for each posterior and hence a rectangle containing the reachable beliefs. At a node $(x,b,h)$, consider all plans that start at $x$, make at 
+most $h$ feasible moves without sensing, and then commit to a route.
+Let $g_{x,h}(b')$ be the minimum expected cost of these plans under
+belief $b'$. At the current belief, $U=g_{x,h}(b)$ is achievable. The minimum of these plan costs is concave in each independent marginal when the others are held fixed. Interpolating its values at the rectangle corners therefore bounds $g_{x,h}$ from below. At a terminal posterior this also bounds the expected path and commitment cost of the chosen plan. Under independent sites and target-specific readings, products of posterior marginals are posterior probabilities of joint site events. Their expectations equal the corresponding prior probabilities, so the expected corner interpolant equals its value at the current belief. We take the larger of this lower bound and the perfect-information bound and denote it by $L_{\rm reach}$.
+
+Any policy that takes a reading pays at least one sensing cost: until the first reading all moves are deterministic. Thus if $L_{\rm reach}+c_s>U$, the best no-sensing plan is optimal at this node. We return its first action, which may itself be a move. The implementation applies the test at $h\geq2$ and uses a numerical tolerance of $10^{-10}$.
+
+Figure~\ref{fig:aytan-search} summarizes the search procedure and
+shows where each pruning test is applied.
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{0.91\columnwidth}
+\textbf{Finite-horizon search at $(x,b,h)$}\\
+1. Initialize the incumbent with the best route commitment. Return it if $h=0$.\\
+2. If the reachable-belief test is enabled and succeeds, return the best no-sensing plan's value and first action.\\
+3. Consider each feasible look and move. If pruning is enabled, skip an action whose lower bound exceeds the incumbent.\\
+4. Evaluate each remaining action recursively. For a look, average over its two possible reports. Keep the least-cost action and return it with its value.
+\end{minipage}}
+\caption{Belief-tree search with optional pruning.}
+\label{fig:aytan-search}
+\end{figure}
+
 
 % ===============================================================
 \section{Experiments}
@@ -328,9 +386,7 @@ run's test split. Intervals are 95\% percentile bootstrap intervals over maps
 report many intervals without multiplicity correction and call a difference
 significant only when its interval excludes zero.
 
-\aytan{Check that the viewpoint graph, detour, and costs match your planner,
-and add the single-map case study (Sec.~\ref{sec:exp-single}) with the same
-cost model.}
+\noindent\textbf{Single-map study.} The controlled map has three viewpoints, $A=(0,0)$, $B=(3,0)$, and $C=(0,4)$, with the goal at $(6,0)$. The robot may move along the safe edges $A$--$B$ and $A$--$C$ in either direction. From $A$, the shortcut, alternative, and safe detour have lengths 6, 10, and 14\,m. The first two cross separate obstacle sites with blockage probabilities 0.30 and 0.18. Each look costs 1 and each collision costs 40. We allow two optional moves or looks before commitment. All policies use the same map, route costs, and sensor model.
 
 \subsection{Prediction Quality}
 \label{sec:exp-wm}
@@ -494,9 +550,10 @@ $[-0.70, -0.13]$), but not with WM + hand-coded ($-0.17$, CI $[-0.39,
 0.05]$). The planner moves to vantage points before looking (0.76 vs.\ 0.29
 moves per episode, (C) vs.\ (B)). About 20\% of its looks repeat an earlier
 viewpoint--route pair and carry no new information
-(Sec.~\ref{sec:look-model}); a slice-level belief would remove them. With
-$H = 2$ the planner cannot reach a vantage point and then look, and the
-look-model differences vanish ((C) vs.\ (B): $-0.09$, CI $[-0.26, 0.10]$).
+(Sec.~\ref{sec:look-model}); a slice-level belief would remove them. On the generated maps, reaching a vantage point requires moving through
+the corridor mouth, so moving there and then looking takes three actions.
+At $H=2$, the estimated cost difference between (C) and (B) was $-0.09$
+(95\% CI $[-0.26, 0.10]$).
 
 \noindent\textbf{Collision risk.} Lower cost comes with more collisions
 (4.2\% vs.\ 0.1\%; difference 4.1 points, CI $[3.2, 5.0]$). Sweeping the
@@ -523,6 +580,9 @@ the exact value on every map at $H = 2, 3, 4$ but pruned only 0.7\%, 1.3\% and
 3.0\% of belief nodes, and its bound computation made planning 4--6 times
 slower (ratio of median times; 0.6\,ms exact vs.\ 2.4\,ms pruned at $H = 4$).
 
+We evaluate the viewpoint-aware stopping rule separately on the controlled
+map, where each look gives a noisy binary reading with known accuracy
+(Sec.~\ref{sec:exp-single}).
 \aytan{Please decide how to present the pruning contribution. It may pay off
 at longer horizons or with more viewpoints and routes.}
 
