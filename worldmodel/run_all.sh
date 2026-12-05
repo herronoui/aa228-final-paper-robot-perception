@@ -10,4 +10,10 @@ done
 for n in 1000 2000 4000; do
   [ -f runs/n$n/wm.pt ] || $PY -m worldmodel.train --out runs/n$n --seed 0 --n-train $n
 done
+for s in 0 1 2; do
+  [ -f runs/zone_seed$s/wm.pt ] || $PY -m worldmodel.train --zone --out runs/zone_seed$s --seed $s
+done
+for e in 0 1 2; do
+  [ -f runs/zone_e${e}_seed0/wm.pt ] || $PY -m worldmodel.train --zone --zone-e $e --out runs/zone_e${e}_seed0 --seed 0
+done
 echo ALL_DONE

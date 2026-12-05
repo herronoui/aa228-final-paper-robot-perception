@@ -102,7 +102,8 @@ def generate_map(rng: np.random.Generator, cfg: SimConfig):
                 rr = int(rng.choice(rows))
                 cc = int(rng.integers(max(1, sw - 2), sw + 1))
                 obstacles[rr, cc] = True
-        routes.append(dict(row=r, width=w, col0=c0, col1=c1, p_block=p, blocked=blocked, debris=debris))
+        routes.append(dict(row=r, width=w, col0=c0, col1=c1, p_block=p, blocked=blocked, debris=debris,
+                           zone_g=g if cfg.zone else None))
 
     if cfg.zone:                                     # rubble around the zone, start area only
         for _ in range(int(rng.integers(cfg.zone_rubble[0], cfg.zone_rubble[1] + 1))):

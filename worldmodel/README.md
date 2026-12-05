@@ -79,6 +79,9 @@ From the repository root (after `sh worldmodel/run_all.sh` has trained every che
 .venv/bin/python -m worldmodel.bridge_look --out results --n-maps 2000
 .venv/bin/python -m worldmodel.revision --out results
 .venv/bin/python -m worldmodel.lookhead --out results
+.venv/bin/python -m worldmodel.context --out results   # needs runs/zone_seed{0,1,2}
+.venv/bin/python -m worldmodel.sweep --out results     # needs runs/zone_e{0,1,2}_seed0
+.venv/bin/python -m worldmodel.fig_example --out results/figs --map 33
 ```
 
 | Script | Paper | Output |
@@ -88,6 +91,9 @@ From the repository root (after `sh worldmodel/run_all.sh` has trained every che
 | `bridge_look.py` | Same planner with looks executed as ray casts, and the world model also predicting what each look reveals; reveal-rate check | `results/bridge_look.json` |
 | `revision.py` | Table III (planning controls: logistic prior, analytic look model, all WM seeds), collision-cost sweep, cold-cache timing, estimator ablation on the main set (Table I lower block), obstacle-length shift (Table II) | `results/revision.json` |
 | `lookhead.py` | Learned action-conditioned look head (Sec. IV-D, row E of Table III) | `results/lookhead.json` |
+| `context.py` | Context (damage-zone) generator, `SimConfig(zone=True)`: prediction and planning vs. logistic and engineered-context priors (Sec. VI, When Context Is Important) | `results/context.json` |
+| `sweep.py` | Context-strength sweep $e \in \{0,1,2,4\}$ with a true-proximity logistic upper bound | `results/sweep.json` |
+| `fig_example.py` | Example held-out map (Fig. 1) | `results/figs/example_map.pdf` |
 
 `planner_aytan/` is a copy of her code; `SOURCE.txt` records the commit. The
 bridge sets her module's map tables (viewpoints, routes, sensor accuracy,

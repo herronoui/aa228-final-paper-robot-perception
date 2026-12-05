@@ -40,31 +40,29 @@
 
 % ===============================================================
 \begin{abstract}
-Robots navigating partially observed environments must decide not only where
-to move, but where and when to look. A look is worth taking only if its
-outcome can change the robot's next decision, so a decision-theoretic planner
-is only as good as its predictions of what lies behind occlusions and of what
-each look will reveal. We learn both with an occupancy world model that
-predicts which unobserved cells hold obstacles from the robot's partial map.
-A route-level estimator turns its cell predictions into the planner's prior
-over blocked routes, and the share of predicted obstruction that a viewpoint
-can see gives the probability that a look from there reveals the obstacle. On
-held-out procedurally generated maps, the model closes $63 \pm 4\%$ (three
-seeds) of the gap between a fixed prior and the true blockage probabilities,
-slightly better in Brier score than a logistic prior fitted to the generator's
-own blockage features, and stays better than the fixed prior under five shift
-conditions. Inside
-an exhaustive belief-tree planner on 2{,}000 maps, world-model predictions
-lower expected cost by 0.77 on average over three world-model seeds
-(0.71--0.85) relative to a fixed prior with a hand-coded sensor model, 77\%
-of the reduction obtained with the true blockage probabilities but only 14\%
-of the gap to full map knowledge. Controls attribute the gain to an informative prior
-and to a look model that matches how the sensor sees; the world model learns
-both from data and performs on par with models that are given the generator's
-parameters. When blockage depends on map-level context, it lowers cost by a
-further 0.83 relative to the logistic prior and by 0.55 relative to one given
-an engineered context feature. The lower cost comes with more collisions (4.2\% vs.\ 0.1\%), and
-the advantage disappears at an intermediate collision cost.
+A robot that cannot see around corners must decide not only where to go, but
+whether a look is worth its cost. A look pays off only if its outcome can
+change the next decision, so its value rests on exactly two predictions: how
+likely each route is to be blocked, and how likely a look from a given
+viewpoint is to reveal the blockage. Both are predictions about unobserved
+space conditioned on the partial map, which is precisely what a learned
+occupancy world model provides. We therefore pair an exact
+value-of-information belief-tree planner with a world model that supplies
+both inputs: a route estimator, whose exactness conditions we state and
+verify, turns cell predictions into route priors, and the share of predicted
+obstruction a viewpoint can see gives its reveal probability. Learning
+replaces hand-specified priors and sensor models without changing the
+planner, so decisions stay interpretable and search stays exact within its
+horizon. When blockage follows simple per-route features, the world model
+matches baselines that are given the generator's blockage law: on 2{,}000
+held-out maps it lowers planning cost by 0.77 (three seeds) relative to a
+fixed prior with a hand-coded sensor model, 77\% of the reduction achieved
+with the true blockage probabilities. When blockage depends on spatial
+context that per-route features miss, it outperforms them: it closes 72\% of
+the gap to the true blockage probabilities, against 49\% for a logistic prior
+with an engineered context feature, and lowers planning cost by 0.49
+relative to that prior. Gains over a fixed prior come with more collisions (4.2\% vs.\ 0.1\%) and
+recover 13\% of the gap to full map knowledge.
 \end{abstract}
 
 \IEEEpeerreviewmaketitle
@@ -100,16 +98,19 @@ we learn both quantities from the robot's partial map.
         viewpoint before looking. In the single-map study, a viewpoint-aware
         bound certifies when no policy that takes another reading can achieve
         lower expected cost than the best plan without further sensing.
-  \item An occupancy world model that supplies both quantities the planner
-        needs, the route prior and the predicted outcome of each candidate
-        look, through a route estimator whose exactness conditions we state
-        and check; neither an action-conditioned look head trained on
-        executed looks nor the generator-based overlap probability improves
-        on this simple look rule.
-  \item An evaluation at three levels (prediction, robustness, decision
-        impact) with map-level paired confidence intervals and controls that
-        separate the contributions of the prior and of the look model and
-        expose the collision-risk trade-off.
+  \item An occupancy world model that supplies both inputs the planner
+        needs: the route prior, through an estimator whose exactness
+        conditions we state and verify, and the reveal probability of each
+        candidate look, through a coverage rule that neither an
+        action-conditioned head trained on executed looks nor the
+        generator-based overlap probability improves on.
+  \item Map-paired evidence at three levels (prediction, robustness,
+        decision impact), with controls that separate prior from look model.
+        When blockage follows per-route features, the learned model matches
+        priors and look models given the generator's parameters; when it
+        depends on latent spatial context, it beats a logistic prior with an
+        engineered context feature in prediction and planning.
+        Both come with a collision-risk trade-off that we quantify.
 \end{itemize}
 
 % ===============================================================
@@ -207,13 +208,11 @@ the blockage belief unchanged.
 A fixed prior and a distance-based sensor model ignore structure visible in
 the partial map: corridor width, nearby debris, which parts of a corridor are
 already seen free, and how much of a corridor each viewpoint can see. We learn
-this structure. The world model runs once, on the partial map at the start of
-an episode, and supplies the planner of Sec.~\ref{sec:method} with two
-quantities: the initial route beliefs $b_k$ (Eq.~\eqref{eq:route-prior}) and
-the look likelihood $f(x,k)$ (Eq.~\eqref{eq:coverage} or the learned head of
-Sec.~\ref{sec:look-head}). The planner never sees the map. Moves return no
-observation and a look updates only $b_k$, so the world model is not re-run
-during an episode.
+this structure. The world model runs once per episode and supplies the
+planner of Sec.~\ref{sec:method} with the initial route beliefs $b_k$
+(Eq.~\eqref{eq:route-prior}) and the look likelihood $f(x,k)$
+(Eq.~\eqref{eq:coverage} or Sec.~\ref{sec:look-head}). The planner never
+sees the map; looks update only $b_k$.
 
 \subsection{Model and Training}
 Walls are known to the robot; obstacles are not. Let $\mathbf{m}_t$ be the
@@ -233,7 +232,7 @@ full-width obstacle of length two to four cells with probability
 $\sigma(a + b\,\text{width} + c\,\text{debris})$, where debris is a cluster of
 obstacle cells at the corridor mouth that the robot may or may not see. The
 robot observes each map by 360-degree ray casting from one to four start-area
-viewpoints with a range of 8--20 cells, so most corridors are partly visible
+viewpoints with a range of 8-20 cells, so most corridors are partly visible
 (Fig.~\ref{fig:example}).
 We minimize binary cross-entropy over the unknown cells $U_t$,
 \begin{equation}
@@ -462,7 +461,7 @@ At the cell level (601{,}121 unknown cells) it lowers Brier score from 0.0175
 0.001; route-level ECE is 0.024, above the fixed prior's 0.018, so we do not
 call the route prior calibrated. It needs data (Fig.~\ref{fig:wm}): with
 1{,}000 training maps it is no better than the fixed prior, and route Brier
-falls monotonically to 0.206 at 8{,}000 (ECE 0.082, 0.026, 0.037, 0.024).
+falls monotonically to 0.206 at 8{,}000.
 The route estimator matters as much as the cell model: the same cell
 predictions with the max or independent-slice estimator are worse than the
 fixed prior.
@@ -485,14 +484,14 @@ Shift & Fixed & Logistic & WM & Oracle & WM $-$ Fixed \\
 Larger maps ($64^2$)   & 0.246 & 0.204 & 0.209 & 0.185 & $-0.037$ {\scriptsize [$-.048, -.026$]} \\
 Blockage statistics    & 0.227 & 0.184 & 0.181 & 0.133 & $-0.045$ {\scriptsize [$-.052, -.038$]} \\
 Short sensing range    & 0.247 & 0.210 & 0.207 & 0.186 & $-0.040$ {\scriptsize [$-.048, -.032$]} \\
-Obstacle length 1--2   & 0.243 & 0.202 & 0.199 & 0.186 & $-0.043$ {\scriptsize [$-.052, -.035$]} \\
-Obstacle length 4--6   & 0.242 & 0.201 & 0.199 & 0.185 & $-0.043$ {\scriptsize [$-.052, -.035$]} \\
+Obstacle length 1-2   & 0.243 & 0.202 & 0.199 & 0.186 & $-0.043$ {\scriptsize [$-.052, -.035$]} \\
+Obstacle length 4-6   & 0.242 & 0.201 & 0.199 & 0.185 & $-0.043$ {\scriptsize [$-.052, -.035$]} \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
 Table~\ref{tab:shift} tests larger maps, different blockage statistics
-(debris more predictive, lower base rate), a sensing range of 4--10 cells, and
+(debris more predictive, lower base rate), a sensing range of 4-10 cells, and
 obstacle lengths outside the training range; every method keeps its training
 assumptions (e.g., $\bar{L} = 3$). The world model has a lower Brier score
 than the fixed prior under every shift. It matches or beats the logistic
@@ -518,7 +517,7 @@ therefore necessary before deployment.
 \caption{Planner ($H = 3$) on 2{,}000 held-out maps with ray-cast looks.
 World-model rows use seed 0, the model of Table~\ref{tab:wm-route}.
 $\Delta$: paired cost difference to (A), 95\% CI. Looks per episode (unique
-viewpoint--route pairs in parentheses). $^{\dagger}$Mean of three head seeds;
+viewpoint-route pairs in parentheses). $^{\dagger}$Mean of three head seeds;
 vs.\ (C): $+0.07$, CI $[-0.03, 0.18]$.}
 \label{tab:plan}
 \setlength{\tabcolsep}{2.5pt}
@@ -527,7 +526,7 @@ vs.\ (C): $+0.07$, CI $[-0.03, 0.18]$.}
 \toprule
 & Prior + look model & Cost & $\Delta$ vs.\ (A) & Coll. & Looks \\
 \midrule
-(A) & Fixed + hand-coded       & 12.68 & ---                                   & 0.1\% & 0.01 \\
+(A) & Fixed + hand-coded       & 12.68 & -                                   & 0.1\% & 0.01 \\
     & Fixed + analytic         & 12.66 & $-0.01$ {\scriptsize [$-.20, .19$]}   & 1.7\% & 0.25 (0.20) \\
     & Logistic + hand-coded    & 12.09 & $-0.59$ {\scriptsize [$-.89, -.26$]}  & 4.8\% & 0.25 (0.24) \\
 (L) & Logistic + analytic      & 12.04 & $-0.63$ {\scriptsize [$-.97, -.29$]}  & 4.7\% & 0.71 (0.52) \\
@@ -543,7 +542,7 @@ vs.\ (C): $+0.07$, CI $[-0.03, 0.18]$.}
 
 \noindent\textbf{Overall.} In Table~\ref{tab:plan}, with the world-model prior and look model (C), cost
 falls by 0.85 relative to (A) for seed 0; over three world-model seeds the
-mean cost is $11.91 \pm 0.07$, a reduction of 0.77 (0.71--0.85), or 77\% of
+mean cost is $11.91 \pm 0.07$, a reduction of 0.77 (0.71-0.85), or 77\% of
 the reduction with the oracle prior (D). The relative figure flatters both:
 the cost with full knowledge of the map is 6.70, so (C) and (D) recover
 14\% and 17\% of the gap from (A).
@@ -563,11 +562,11 @@ Eq.~\eqref{eq:coverage} (mean prediction 0.339 vs.\ observed 0.326; three
 head seeds) without reducing its error:
 on the 5{,}502 held-out looks, Eq.~\eqref{eq:coverage}, the analytic overlap
 probability, and the head all have Brier score 0.166 (paired differences
-within $\pm 0.001$), and in planning (E) is no better than (C). Given the observed map, which looks
-reveal the obstacle is largely irreducible, and Eq.~\eqref{eq:coverage}
-already extracts what the world model knows. We therefore do not
-claim that the world model beats hand-engineered models; it learns both
-inputs from data and matches models that are given the generator.
+within $\pm 0.001$), and in planning (E) is no better than (C). Which looks
+reveal the obstacle is largely irreducible given the map, and
+Eq.~\eqref{eq:coverage} already extracts what the model knows. On this
+generator the world model matches, but does not beat, models given the
+generator's parameters; Sec.~\ref{sec:exp-context} tests when it does.
 
 \noindent\textbf{When looking pays.} Relative to never looking under the same
 models, planned looking lowers cost significantly with the world-model look
@@ -575,7 +574,7 @@ model ($-0.49$, CI $[-0.77, -0.24]$) and with WM + analytic ($-0.40$, CI
 $[-0.70, -0.13]$), but not with WM + hand-coded ($-0.17$, CI $[-0.39,
 0.05]$). The planner moves to vantage points before looking (0.76 vs.\ 0.29
 moves per episode, (C) vs.\ (B)). About 20\% of its looks repeat an earlier
-viewpoint--route pair and carry no new information
+viewpoint-route pair and carry no new information
 (Sec.~\ref{sec:look-model}); a slice-level belief would remove them. On the generated maps, reaching a vantage point requires moving through
 the corridor mouth, so moving there and then looking takes three actions.
 At $H=2$, the estimated cost difference between (C) and (B) was $-0.09$
@@ -601,24 +600,39 @@ and 0.98\,ms at $H = 4$.
 \subsection{When Context Is Important}
 \label{sec:exp-context}
 On the main generator, blockage depends only on per-route width and debris,
-so a logistic prior on those features is a strong, privileged baseline. In a
-second generator, a latent damage zone, never observed, raises the blockage
-probability and debris rate of corridors near it, and rubble is scattered in
-the start area around it. We retrain the world model on 8{,}000 such maps and
-add a baseline that gives the logistic prior an engineered context feature
-(log count of observed obstacle cells in the start area within six rows of
-the corridor). On 1{,}000 held-out maps the world model closes $72 \pm 2\%$
-(three seeds) of the Brier gap between the fixed and oracle priors, against
-38\% for the logistic prior and 49\% with the context feature (world model
-vs.\ context feature: $-0.020$, CI $[-0.024, -0.015]$). In planning ($H = 3$,
-2{,}000 maps, Eq.~\eqref{eq:coverage}) it lowers cost by 0.83 (CI
-$[0.51, 1.15]$) relative to the logistic prior and by 0.55 (CI
-$[0.25, 0.84]$) relative to the context-feature prior (seed 0; three-seed mean cost
-$11.27 \pm 0.02$), 80--82\% of the oracle prior's reduction from (A), at similar collision rates (5.1\% vs.\ 4.8\%
-and 5.3\%). The world model trained on the main generator, applied without
-retraining, matches the context-feature prior (49\% of the gap). Learning
-pays most where the relevant structure is spatial and not specified in
-advance.
+so a logistic prior on those features is a strong, privileged baseline. A
+second generator tests whether the world model's advantage appears when such
+features are insufficient. A latent zone row $z \sim \mathcal{U}(3, 45)$,
+never observed, sets each corridor's proximity
+$g = \exp(-((\bar{r} - z)/6)^2)$, where $\bar{r}$ is its centre row. Debris
+appears with probability $0.1 + 0.5g$,
+$\operatorname{logit} P(\beta_k{=}1) = 0.5 - 0.9w + \text{debris} + e\,g$
+with context strength $e = 4$, and 4-10 rubble cells are placed in the start
+area at rows drawn from $\mathcal{N}(z, 4^2)$. Blockages are thus correlated
+across routes through $z$; all planners still use the factored belief, and
+the oracle conditions on $z$, so the remaining gap includes uncertainty about
+$z$ that no method can remove. We retrain the world model on 8{,}000 such
+maps, refit the fixed and logistic priors on 3{,}000, and add a logistic
+prior with an engineered context feature, $\log(1 + n)$ for $n$ observed
+obstacle cells in the start area within six rows of the corridor. Its window
+equals the generator's zone width, which favours it.
+
+On 1{,}000 held-out maps (3{,}367 undecided routes) the world model closes
+$72 \pm 2\%$ (three seeds) of the Brier gap, against 38\% for the logistic
+prior and 49\% with the context feature. All three seeds beat the
+context-feature prior in Brier (seed 0: $-0.020$, CI $[-0.024, -0.015]$) and
+two of three in NLL. In planning on 2{,}000 maps, with the analytic look model
+for every prior, the world-model prior lowers cost by 0.49 (CI
+$[0.20, 0.80]$) relative to the context-feature prior and by 0.77 (CI
+$[0.44, 1.09]$) relative to the logistic prior at $H = 3$; at $H = 2$ the
+first difference is 0.52 (CI $[0.24, 0.81]$). With its own look model it
+reaches 81\% of the oracle prior's reduction relative to the fixed prior with
+hand-coded looks (three-seed mean), with a collision rate within 0.3 points
+of the logistic prior's (CI $[-0.7, 1.3]$). The world model trained on the
+main generator, applied without retraining, beats the logistic prior refitted
+on zone maps (Brier $-0.010$, CI $[-0.013, -0.006]$) and matches the
+context-feature prior, although it is the least calibrated prior (ECE
+0.052).
 
 \subsection{Pruning on Generated Maps}
 \label{sec:exp-prune}
@@ -676,15 +690,16 @@ One case illustrates the difference between the bounds. At $B$, with blockage pr
 \section{Discussion and Limitations}
 \label{sec:discussion}
 
-The evaluation uses one procedural generator, and the baselines are
-privileged: the logistic and oracle priors use its blockage law, and they and
-the analytic look model use its obstacle-length model. That the world model
-matches them without these parameters is the main result. It has not been
-tested on real floor plans, non-straight corridors, multiple obstacles per
-route, or blockages correlated across routes, which
-Eqs.~\eqref{eq:route-prior} and~\eqref{eq:coverage} do not model. Its gain
+The evaluation uses two procedural generators. On the first, the baselines
+are privileged: the logistic and oracle priors use its blockage law, and they
+and the analytic look model use its obstacle-length model. On the second,
+blockage is correlated across routes through a latent zone; the world model
+captures this in its route marginals, but the planner's factored belief does
+not propagate evidence between routes. Neither generator includes real floor
+plans, non-straight corridors, or multiple obstacles per route, which
+Eqs.~\eqref{eq:route-prior} and~\eqref{eq:coverage} do not model. The gain
 over a fixed prior comes with more collisions and depends on the collision
-cost, and it requires in-domain recalibration. The factored belief does not
+cost, and the model must be trained in-domain. The factored belief does not
 record which slices have been seen, so repeated looks are over-counted. All
 experiments are in 2D simulation with known robot pose.
 
@@ -695,14 +710,16 @@ The planner can choose only among the supplied routes and viewpoints. A useful v
 \section{Conclusion}
 \label{sec:conclusion}
 
-A decision-theoretic planner decides when to look only as well as it predicts
-what lies behind occlusions and what a look will reveal. A learned occupancy
-world model supplies both: it matches priors and look models that are given
-the generator's parameters, and inside an exhaustive belief-tree planner it
-achieves 77\% of the cost reduction an oracle prior achieves (mean of three
-seeds), at the price of more collisions. Future work includes slice-level beliefs,
-correlated blockages, real floor plans, localization uncertainty, and
-validation in Gazebo/ROS~2 and on hardware.
+A value-of-information planner decides when to look only as well as it
+predicts what lies behind occlusions and what a look will reveal. A learned
+occupancy world model supplies both. Where hand features suffice, it matches
+priors and look models given the generator's parameters and achieves 77\% of
+the oracle prior's cost reduction (three seeds). Where blockage depends on
+spatial context those features miss, it beats an engineered context prior in
+both prediction and planning. Both gains come with more collisions
+than a fixed prior. Future work includes beliefs that propagate correlated
+evidence across routes, slice-level beliefs, real floor plans, localization
+uncertainty, and validation in Gazebo/ROS~2 and on hardware.
 
 % Acknowledgments are omitted for anonymous review.
 
