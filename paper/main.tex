@@ -223,7 +223,8 @@ full-width obstacle of length two to four cells with probability
 $\sigma(a + b\,\text{width} + c\,\text{debris})$, where debris is a cluster of
 obstacle cells at the corridor mouth that the robot may or may not see. The
 robot observes each map by 360-degree ray casting from one to four start-area
-viewpoints with a range of 8--20 cells, so most corridors are partly visible.
+viewpoints with a range of 8--20 cells, so most corridors are partly visible
+(Fig.~\ref{fig:example}).
 We minimize binary cross-entropy over the unknown cells $U_t$,
 \begin{equation}
   \mathcal{L}(\theta) = -\frac{1}{|U_t|} \sum_{i \in U_t}
@@ -234,6 +235,17 @@ checkpoint; 6 minutes on a laptop GPU). Validation and test maps use disjoint
 generator seeds: new layouts from the same distribution. A temperature fitted
 on validation maps~\cite{guo2017calibration} is $T = 1.00$, so we use the raw
 outputs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{example_map.pdf}
+\caption{A held-out test map (goal area cropped). (a)~Robot's view from three
+viewpoints (triangles): walls dark, unknown cells light gray, observed debris
+black at the top corridor's mouth. (b)~World-model obstacle probabilities on
+unknown cells and the route priors of Eq.~\eqref{eq:route-prior} (fixed prior:
+0.45, 0.38, 0.34). (c)~Hidden obstacles (red): only the top route is blocked.}
+\label{fig:example}
+\end{figure}
 
 \subsection{From Cell Predictions to Route Beliefs}
 Route $k$ is a sequence of cross-sections (columns) $S_{k,j}$. Because an
