@@ -42,6 +42,16 @@ class SimConfig:
     n_rays: int = 360
     ray_step: float = 0.3
     clutter: tuple = (0, 6)         # random single obstacles in the open areas
+    # Context ("damage zone") distribution, off by default. A latent zone row z is
+    # drawn per map; corridors near z are more likely blocked and have debris, and
+    # rubble is scattered in the start area around z. Blockage then depends on
+    # map-level context, not only on per-route width and debris.
+    zone: bool = False
+    zone_sd: float = 6.0            # zone width (rows)
+    zone_a: float = 0.5             # logit P(blocked) = zone_a + blk_b*w + zone_c*debris + zone_e*g
+    zone_c: float = 1.0
+    zone_e: float = 4.0
+    zone_rubble: tuple = (4, 10)    # rubble cells in the start area around z
 
     def to_dict(self):
         return asdict(self)
@@ -65,6 +75,7 @@ def generate_map(rng: np.random.Generator, cfg: SimConfig):
 
     K = int(rng.integers(cfg.n_routes[0], cfg.n_routes[1] + 1))
     band = (H - 4) // K
+    z = float(rng.uniform(3, H - 3)) if cfg.zone else None
     routes = []
     for k in range(K):
         w = int(rng.choice(cfg.widths))
@@ -72,8 +83,13 @@ def generate_map(rng: np.random.Generator, cfg: SimConfig):
         r = int(rng.integers(lo, max(lo, hi) + 1))
         walls[r:r + w, c0:c1 + 1] = False
 
-        debris = bool(rng.random() < cfg.debris_prob)
-        p = float(_sigmoid(cfg.blk_a + cfg.blk_b * w + cfg.blk_c * debris))
+        if cfg.zone:
+            g = float(np.exp(-(((r + (w - 1) / 2) - z) / cfg.zone_sd) ** 2))
+            debris = bool(rng.random() < 0.1 + 0.5 * g)
+            p = float(_sigmoid(cfg.zone_a + cfg.blk_b * w + cfg.zone_c * debris + cfg.zone_e * g))
+        else:
+            debris = bool(rng.random() < cfg.debris_prob)
+            p = float(_sigmoid(cfg.blk_a + cfg.blk_b * w + cfg.blk_c * debris))
         blocked = bool(rng.random() < p)
         if blocked:
             L = int(rng.integers(cfg.block_len[0], cfg.block_len[1] + 1))
@@ -88,6 +104,11 @@ def generate_map(rng: np.random.Generator, cfg: SimConfig):
                 obstacles[rr, cc] = True
         routes.append(dict(row=r, width=w, col0=c0, col1=c1, p_block=p, blocked=blocked, debris=debris))
 
+    if cfg.zone:                                     # rubble around the zone, start area only
+        for _ in range(int(rng.integers(cfg.zone_rubble[0], cfg.zone_rubble[1] + 1))):
+            rr = int(np.clip(round(rng.normal(z, cfg.zone_sd / 1.5)), 1, H - 2))
+            obstacles[rr, int(rng.integers(1, sw + 1))] = True
+
     # clutter in the open areas (never inside corridors)
     for _ in range(int(rng.integers(cfg.clutter[0], cfg.clutter[1] + 1))):
         rr = int(rng.integers(1, H - 1))
@@ -95,7 +116,7 @@ def generate_map(rng: np.random.Generator, cfg: SimConfig):
         obstacles[rr, cc] = True
 
     obstacles &= ~walls
-    return walls, obstacles, routes, dict(start_w=sw, goal_w=gw)
+    return walls, obstacles, routes, dict(start_w=sw, goal_w=gw, zone=z)
 
 
 def raycast(walls, obstacles, viewpoints, sensor_range, n_rays=360, step=0.3):

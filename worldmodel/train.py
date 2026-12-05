@@ -182,6 +182,7 @@ def main():
     ap.add_argument("--base", type=int, default=16)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="auto", help="auto | cpu | mps | cuda")
+    ap.add_argument("--zone", action="store_true", help="context (damage-zone) map distribution")
     args = ap.parse_args()
 
     global DEVICE
@@ -192,7 +193,7 @@ def main():
     print(f"device: {DEVICE}")
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
-    cfg = SimConfig()
+    cfg = SimConfig(zone=args.zone)
 
     t0 = time.time()
     # Disjoint generator seeds -> held-out map layouts for val/test.

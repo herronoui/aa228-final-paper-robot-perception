@@ -61,7 +61,9 @@ of the reduction obtained with the true blockage probabilities but only 14\%
 of the gap to full map knowledge. Controls attribute the gain to an informative prior
 and to a look model that matches how the sensor sees; the world model learns
 both from data and performs on par with models that are given the generator's
-parameters. The lower cost comes with more collisions (4.2\% vs.\ 0.1\%), and
+parameters. When blockage depends on map-level context, it lowers cost by a
+further 0.83 relative to the logistic prior and by 0.55 relative to one given
+an engineered context feature. The lower cost comes with more collisions (4.2\% vs.\ 0.1\%), and
 the advantage disappears at an intermediate collision cost.
 \end{abstract}
 
@@ -595,6 +597,28 @@ never looking: there, its value lies almost entirely in route choice. The
 world model adds one 2\,ms forward pass per map; planning from a cold cache
 takes a median of 0.32\,ms per episode at $H = 3$ (95th percentile 1.4\,ms)
 and 0.98\,ms at $H = 4$.
+
+\subsection{When Context Matters}
+\label{sec:exp-context}
+On the main generator, blockage depends only on per-route width and debris,
+so a logistic prior on those features is a strong, privileged baseline. In a
+second generator, a latent damage zone, never observed, raises the blockage
+probability and debris rate of corridors near it, and rubble is scattered in
+the start area around it. We retrain the world model on 8{,}000 such maps and
+add a baseline that gives the logistic prior an engineered context feature
+(log count of observed obstacle cells in the start area within six rows of
+the corridor). On 1{,}000 held-out maps the world model closes 73\% and 70\%
+(two seeds) of the Brier gap between the fixed and oracle priors, against
+38\% for the logistic prior and 49\% with the context feature (world model
+vs.\ context feature: $-0.020$, CI $[-0.024, -0.015]$). In planning ($H = 3$,
+2{,}000 maps, Eq.~\eqref{eq:coverage}) it lowers cost by 0.83 (CI
+$[0.51, 1.15]$) relative to the logistic prior and by 0.55 (CI
+$[0.25, 0.84]$) relative to the context-feature prior, 81\% of the oracle
+prior's reduction from (A), at similar collision rates (5.1\% vs.\ 4.8\%
+and 5.3\%). The world model trained on the main generator, applied without
+retraining, matches the context-feature prior (49\% of the gap). Learning
+pays most where the relevant structure is spatial and not specified in
+advance.
 
 \subsection{Pruning on Generated Maps}
 \label{sec:exp-prune}
