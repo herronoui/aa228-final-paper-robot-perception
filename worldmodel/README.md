@@ -1,7 +1,7 @@
 # Occupancy world model
 
 Learned prior over hidden obstacles for the decision-aware active-perception
-planner (paper Sec. IV, "Learned Occupancy World Model").
+planner.
 
 ## Setup
 
@@ -30,7 +30,7 @@ Outputs in `--out`:
 |---|---|
 | `wm.pt` | Checkpoint: weights, fitted temperature, simulator config |
 | `metrics.json` | Cell-level and route-level Brier / NLL / ECE on held-out maps |
-| `tables.tex` | LaTeX table rows for the paper |
+| `tables.tex` | LaTeX table rows of the metrics |
 | `reliability.png` | Reliability diagram: fixed prior vs. raw vs. calibrated model |
 | `temperature_sweep.json` | Route-level metrics when the model is made over- or underconfident |
 
@@ -69,7 +69,7 @@ look different.
 - **Oracle prior:** the simulator's true per-route blockage probability, with the same exact Bayes update. No prior can do better than this.
 - **World model:** route probability from the learned cell probabilities. `mass` divides the summed slice probabilities by the mean obstacle length. `indep` treats slices as independent. `max` takes the largest slice probability.
 
-## Reproducing the paper's results
+## Reproducing the results
 
 From the repository root (after `sh worldmodel/run_all.sh` has trained every checkpoint):
 
@@ -84,16 +84,16 @@ From the repository root (after `sh worldmodel/run_all.sh` has trained every che
 .venv/bin/python -m worldmodel.fig_example --out results/figs --map 33
 ```
 
-| Script | Paper | Output |
+| Script | What it evaluates | Output |
 |---|---|---|
-| `experiments.py` | Tables I–II, Fig. 1: route prediction with bootstrap CIs, three seeds, logistic baseline, training-set size, distribution shift, miscalibration, latency | `results/experiments.json`, `results/figs/*.pdf` |
-| `bridge.py` | Matched-noise planning results and pruning (Sec. VI): runs Aytan's unmodified `planner_aytan/iteration5.py` and `iteration6.py` on generated maps with fixed, world-model and oracle priors | `results/bridge.json` |
+| `experiments.py` | Route prediction with bootstrap CIs, three seeds, logistic baseline, training-set size, distribution shift, miscalibration, latency | `results/experiments.json`, `results/figs/*.pdf` |
+| `bridge.py` | Matched-noise planning results and pruning: runs Aytan's unmodified `planner_aytan/iteration5.py` and `iteration6.py` on generated maps with fixed, world-model and oracle priors | `results/bridge.json` |
 | `bridge_look.py` | Same planner with looks executed as ray casts, and the world model also predicting what each look reveals; reveal-rate check | `results/bridge_look.json` |
-| `revision.py` | Table III (planning controls: logistic prior, analytic look model, all WM seeds), collision-cost sweep, cold-cache timing, estimator ablation on the main set (Table I lower block), obstacle-length shift (Table II) | `results/revision.json` |
-| `lookhead.py` | Learned action-conditioned look head (Sec. IV-D, row E of Table III) | `results/lookhead.json` |
-| `context.py` | Context (damage-zone) generator, `SimConfig(zone=True)`: prediction and planning vs. logistic and engineered-context priors (Sec. VI, When Context Is Important) | `results/context.json` |
-| `sweep.py` | Context-strength sweep $e \in \{0,1,2,4\}$ with a true-proximity logistic upper bound | `results/sweep.json` |
-| `fig_example.py` | Example held-out map (Fig. 1) | `results/figs/example_map.pdf` |
+| `revision.py` | Planning controls (logistic prior, analytic look model, all WM seeds), collision-cost sweep, cold-cache timing, estimator ablation on the main set , obstacle-length shift  | `results/revision.json` |
+| `lookhead.py` | Learned action-conditioned look head | `results/lookhead.json` |
+| `context.py` | Context (damage-zone) generator, `SimConfig(zone=True)`: prediction and planning vs. logistic and engineered-context priors | `results/context.json` |
+| `sweep.py` | Context-strength sweep e in {0, 1, 2, 4} with a true-proximity logistic upper bound | `results/sweep.json` |
+| `fig_example.py` | Example held-out map | `results/figs/example_map.pdf` |
 
 `planner_aytan/` is a copy of her code; `SOURCE.txt` records the commit. The
 bridge sets her module's map tables (viewpoints, routes, sensor accuracy,
