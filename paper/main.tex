@@ -607,14 +607,14 @@ probability and debris rate of corridors near it, and rubble is scattered in
 the start area around it. We retrain the world model on 8{,}000 such maps and
 add a baseline that gives the logistic prior an engineered context feature
 (log count of observed obstacle cells in the start area within six rows of
-the corridor). On 1{,}000 held-out maps the world model closes 73\% and 70\%
-(two seeds) of the Brier gap between the fixed and oracle priors, against
+the corridor). On 1{,}000 held-out maps the world model closes $72 \pm 2\%$
+(three seeds) of the Brier gap between the fixed and oracle priors, against
 38\% for the logistic prior and 49\% with the context feature (world model
 vs.\ context feature: $-0.020$, CI $[-0.024, -0.015]$). In planning ($H = 3$,
 2{,}000 maps, Eq.~\eqref{eq:coverage}) it lowers cost by 0.83 (CI
 $[0.51, 1.15]$) relative to the logistic prior and by 0.55 (CI
-$[0.25, 0.84]$) relative to the context-feature prior, 81\% of the oracle
-prior's reduction from (A), at similar collision rates (5.1\% vs.\ 4.8\%
+$[0.25, 0.84]$) relative to the context-feature prior (seed 0; three-seed mean cost
+$11.27 \pm 0.02$), 80--82\% of the oracle prior's reduction from (A), at similar collision rates (5.1\% vs.\ 4.8\%
 and 5.3\%). The world model trained on the main generator, applied without
 retraining, matches the context-feature prior (49\% of the gap). Learning
 pays most where the relevant structure is spatial and not specified in
